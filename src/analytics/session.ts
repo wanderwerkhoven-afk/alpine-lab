@@ -1,18 +1,20 @@
+import {detectGpsTurns} from './turns.ts';
 import type {Sample,Position,Session} from '../sensors/types.ts';
 import {segmentDistance,finite} from '../physics/metrics.ts';
 import {gpsQuality} from '../physics/pocket.ts';
 export type PlotPoint={t:number;y:number;breakBefore?:boolean};
 export type RoutePoint={lat:number;lon:number;breakBefore?:boolean};
-export type Analysis={count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;speed:PlotPoint[];altitude:PlotPoint[];load:PlotPoint[];route:RoutePoint[]};
+export type Analysis={count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;speed:PlotPoint[];altitude:PlotPoint[];load:PlotPoint[];route:RoutePoint[];turnAnalysis:ReturnType<typeof detectGpsTurns>};
 export function analyzeSession(session:Session,samples:Sample[]):Analysis{
- const a:Analysis={count:samples.length,motionCount:0,gpsAccepted:0,gpsRejected:0,distanceM:null,descentM:null,speedMax:null,gMax:null,elapsedMs:0,pausedMs:null,speed:[],altitude:[],load:[],route:[]};
+ const a:Analysis={count:samples.length,motionCount:0,gpsAccepted:0,gpsRejected:0,distanceM:null,descentM:null,speedMax:null,gMax:null,elapsedMs:0,pausedMs:null,speed:[],altitude:[],load:[],route:[],turnAnalysis:{turns:[],comparisons:0}};
+ const turnFixes:(Position|null)[]=[];
  let previous:Position|null=null,previousFix:number|null=null,baseline:number|null=null,lastMotion:number|null=null,pauseStart:number|null=null,pausedTime=0,pauseSeen=false,baselineMotion=true;
  const sorted=[...samples].sort((a,b)=>a.elapsedMs-b.elapsedMs);
  for(const sample of sorted){
   if(!Number.isFinite(sample.elapsedMs)||sample.elapsedMs<0)continue;
   const t=sample.elapsedMs;a.elapsedMs=Math.max(a.elapsedMs,t);
   if(sample.kind==='marker'){
-   if(['pause','resume','page_hidden','page_visible','stop','start'].includes(sample.label)){previous=null;baseline=null;baselineMotion=true;}
+   if(['pause','resume','page_hidden','page_visible','stop','start'].includes(sample.label)){previous=null;baseline=null;baselineMotion=true;turnFixes.push(null);}
    if(sample.label==='pause'){pauseStart=t;pauseSeen=true;}
    if((sample.label==='resume'||sample.label==='stop')&&pauseStart!==null){pausedTime+=Math.max(0,t-pauseStart);pauseStart=null;}
    continue;
@@ -27,8 +29,9 @@ export function analyzeSession(session:Session,samples:Sample[]):Analysis{
   if(sample.kind!=='gps')continue;
   const quality=sample.quality??gpsQuality(sample,previousFix);
   if(Number.isFinite(sample.fixTimestampMs)&&(previousFix===null||sample.fixTimestampMs>previousFix))previousFix=sample.fixTimestampMs;
-  if(quality!=='accepted'||!Number.isFinite(sample.latitude)||!Number.isFinite(sample.longitude)){a.gpsRejected++;continue;}
+  if(quality!=='accepted'||!Number.isFinite(sample.latitude)||!Number.isFinite(sample.longitude)){a.gpsRejected++;if(quality!=='duplicate'&&quality!=='out_of_order')turnFixes.push(null);continue;}
   a.gpsAccepted++;
+  turnFixes.push(sample);
   const d=segmentDistance(previous,sample),connected=d!==null&&Number.isFinite(d);
   if(connected){a.distanceM=(a.distanceM??0)+d!;}
   const speed=finite(sample.speedMps);
@@ -44,5 +47,6 @@ export function analyzeSession(session:Session,samples:Sample[]):Analysis{
  if(pauseStart!==null)pausedTime+=Math.max(0,a.elapsedMs-pauseStart);
  if(pauseSeen)a.pausedMs=pausedTime;
  else if(sorted.some(s=>s.kind==='marker'&&s.label==='start'))a.pausedMs=0;
+ a.turnAnalysis=detectGpsTurns(turnFixes);
  return a;
 }
