@@ -1,0 +1,39 @@
+import type {Sample, Session} from '../sensors/types.ts';
+let opening:Promise<IDBDatabase>|null=null;
+function db():Promise<IDBDatabase>{
+ if(!opening) opening=new Promise((resolve,reject)=>{
+  const request=indexedDB.open('alpine-lab',1);
+  request.onupgradeneeded=()=>{
+   const r=request.result;
+   r.createObjectStore('sessions',{keyPath:'id'});
+   r.createObjectStore('samples',{keyPath:'rowId',autoIncrement:true}).createIndex('sessionId','sessionId');
+  };
+  request.onsuccess=()=>{request.result.onversionchange=()=>{request.result.close();opening=null};resolve(request.result);};
+  request.onerror=()=>{opening=null;reject(request.error);};
+ });
+ return opening;
+}
+async function write(store:string,run:(s:IDBObjectStore)=>void):Promise<void>{
+ const d=await db();
+ return new Promise((resolve,reject)=>{
+  const t=d.transaction(store,'readwrite');
+  t.oncomplete=()=>resolve(); t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);
+  try{run(t.objectStore(store));}catch(e){t.abort();reject(e);}
+ });
+}
+export async function saveSession(s:Session){await write('sessions',o=>o.put(s));}
+export async function appendSamples(items:Sample[]){if(items.length) await write('samples',o=>{for(const s of items)o.add(s);});}
+async function query<T>(store:string,select:(o:IDBObjectStore)=>IDBRequest<T>):Promise<T>{
+ const d=await db();return new Promise((resolve,reject)=>{
+ const req=select(d.transaction(store).objectStore(store));req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+}
+export async function sessions():Promise<Session[]>{return (await query<Session[]>('sessions',o=>o.getAll())).sort((a,b)=>b.startedAt-a.startedAt);}
+export async function samplesFor(id:string):Promise<Sample[]>{return query<Sample[]>('samples',o=>o.index('sessionId').getAll(id));}
+export async function removeSession(id:string):Promise<void>{
+ const d=await db();return new Promise((resolve,reject)=>{
+ const t=d.transaction(['sessions','samples'],'readwrite');
+ t.oncomplete=()=>resolve();t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);
+ t.objectStore('sessions').delete(id);const cursor=t.objectStore('samples').index('sessionId').openCursor(IDBKeyRange.only(id));
+ cursor.onsuccess=()=>{const c=cursor.result;if(c){c.delete();c.continue();}};
+ });
+}

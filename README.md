@@ -3,47 +3,37 @@
 Ski performance tracker PWA — sensor fusion, G-force analysis and ski technique insights.
 
 ## Goal
+An original iPhone-first Progressive Web App, with local sessions and experimentally validated ski metrics. Native iOS development is out of scope. See [the project roadmap](docs/Projectleidraad.md).
 
-An original, installable iPhone-first Progressive Web App for recording ski sessions and analyzing skiing technique with phone sensors. Native iOS development is out of scope for now.
+## v0.1 — Sensor Lab
+- Motion/linear acceleration, gyroscope, device orientation and optional GPS, with permission handling.
+- Live total G-load, unfiltered peak, measured event frequency, recent trace and rough GPS distance/descent.
+- Start, pause, resume, stop; IndexedDB session data with CSV and JSON export.
+- Visibility markers and sampling-gap detection. Missing sensor values remain null.
+- Production PWA manifest, icons and versioned offline shell precache.
 
-## Roadmap
+## Development
+Requires Node.js 24 and npm.
 
-1. Sensor recording: live acceleration, G-load, gyroscope, GPS, session storage and CSV export.
-2. Physical analysis: calibration, sensor fusion, turn detection and estimated turn metrics.
-3. AI Ski Coach: validated movement classification and personal progress insights.
-4. Full PWA: offline functionality, installation, session history and route visualization.
-
-See [the project roadmap](docs/Projectleidraad.md) for detailed scope and validation requirements.
-
-## Planned architecture
-
-- React, TypeScript and Vite frontend.
-- Web Motion and Geolocation APIs for sensor acquisition.
-- IndexedDB for local recordings.
-- Web App Manifest and service worker for installability/offline use.
-- Python for exploratory signal analysis and model research.
-
-```text
-src/
-  components/
-  pages/
-  sensors/
-  physics/
-  analytics/
-  storage/
-  utils/
-public/
-research/
-docs/
-tests/
+```sh
+npm ci
+npm test
+npm run dev -- --host 127.0.0.1
+npm run build
+npm run preview -- --host 127.0.0.1
 ```
 
-These directories are planned; the application scaffold is not implemented yet.
+Local development on localhost is supported; to test actual iPhone sensors, serve the contents of `dist/` on a trusted HTTPS origin. On iPhone, open the deployed URL in Safari and use Share → Add to Home Screen. Open online once to initialize the offline cache. Do not expect the browser to continue recording with the screen locked; turn off auto-lock only when safe to do so and do not interact with the phone while skiing.
 
-## Measurement principles
+## Architecture
+- `src/sensors/`: sensor types and acquisition lifecycle.
+- `src/physics/`: G-load, sampling and GPS distance calculations.
+- `src/storage/`: IndexedDB and CSV/JSON export.
+- `src/components/`: independent graph component.
+- `public/` and `scripts/build-sw.mjs`: installability and offline app shell.
+- `tests/`: automated physical calculations and export format checks.
 
-Preserve raw sensor data, units and timestamps. Separate measured quantities from estimates. A relaxed stationary phone measures roughly 1 g when using acceleration including gravity. Phone orientation is not necessarily ski edge angle. Reliable background recording while the screen is locked is not guaranteed by a PWA.
+## Validation and privacy
+Read [the iPhone test protocol](docs/iPhone-testprotocol.md) before relying on any field measurement. The app is experimental. The GPS-derived distance and descent may be biased by noise and sampling; they are indicative only. G-load is measured at the phone; the peak is unfiltered and not an injury/technique assessment. Local stored data can be removed by the browser or by the user; export important recordings. Only completed IndexedDB batches are durable.
 
-## Privacy
-
-Keep recordings local by default. Never commit raw personal location traces, credentials, or device telemetry to the repository. Use synthetic or explicitly anonymized data for tests.
+Recordings remain in local storage by default. Never commit personal traces, credentials, or raw device telemetry. Use synthetic or anonymized test data.

@@ -1,0 +1,9 @@
+export type Vec = {x:number|null; y:number|null; z:number|null};
+export type Base = {sessionId:string; timestampMs:number; elapsedMs:number};
+export type Motion = Base & {kind:'motion'; linear:Vec; gravity:Vec; rotation:{alpha:number|null;beta:number|null;gamma:number|null}; intervalMs:number|null; deltaMs:number|null; gLoad:number|null};
+export type Orientation = Base & {kind:'orientation'; alpha:number|null;beta:number|null;gamma:number|null;absolute:boolean};
+export type Position = Base & {kind:'gps';latitude:number;longitude:number;accuracyM:number;altitudeM:number|null;altitudeAccuracyM:number|null;speedMps:number|null;headingDeg:number|null;fixTimestampMs:number};
+export type Marker = Base & {kind:'marker';label:string};
+export type Sample = Motion|Orientation|Position|Marker;
+export type Session = {id:string;startedAt:number;endedAt:number|null;status:'recording'|'paused'|'stopped'|'interrupted';motionEnabled:boolean;gpsEnabled:boolean};
+export type SensorStatus = 'idle'|'waiting'|'active'|'denied'|'unavailable'|'error';
