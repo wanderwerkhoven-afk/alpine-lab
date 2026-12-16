@@ -4,6 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#101820" />
+  <script>
+    // Apply the stored theme before rendering the application.
+    (function(){
+      var preference='dark';
+      try { preference=localStorage.getItem('alpine-lab-theme')||'dark'; }catch(e){}
+      var theme=preference==='light'||(preference==='system'&&!window.matchMedia('(prefers-color-scheme: dark)').matches)?'light':'dark';
+      document.documentElement.dataset.theme=theme;
+      document.querySelector('meta[name="theme-color"]').setAttribute('content',theme==='light'?'#F3F6F7':'#101820');
+    })();
+  </script>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="./manifest.webmanifest" />

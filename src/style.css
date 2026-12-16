@@ -15,3 +15,43 @@ button{background:#202f3b;border-color:var(--line);font-size:14px}.full{width:10
 .value{font-size:clamp(23px,6.6vw,32px);font-weight:820;white-space:normal;overflow-wrap:anywhere}.value small{white-space:nowrap;margin-left:4px}.metric{border-radius:13px;padding:12px}.metric>span{font-size:12px}.sensor-list .axes>div{background:#202f3b}.detail{font-size:11px}.text-button{background:none;border:0;color:var(--accent);padding:4px 0;min-height:44px;text-align:left}.session-analysis>.route-panel{margin-top:16px}.route-canvas{height:185px;border-radius:10px}.route-panel .hint{margin-top:8px}.analysis-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:10px 0 14px;position:sticky;top:0;background:#101820;padding:5px 0;z-index:2}.analysis-tabs button{font-size:11px;padding:9px 3px;border-radius:8px;color:var(--muted)}.analysis-tabs button.chosen{color:var(--accent);border-color:#879e44;background:#29382a}.analysis-grid{display:grid;grid-template-columns:1fr;gap:12px}.analysis-grid .panel{margin:0;min-width:0}.analysis-chart{height:180px;margin-top:8px}.quality-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.quality-grid .value{font-size:22px}.timeline-bar{height:9px;background:#546672;border-radius:6px;overflow:hidden;margin-top:10px}.timeline-bar i{display:block;background:var(--accent);height:100%}.empty-feature{display:grid;gap:12px}.route-list{margin-top:18px}.route-list button{margin-top:10px}
 @media(min-width:650px){.shell{padding:28px 24px calc(105px + env(safe-area-inset-bottom))}.home-grid,.analysis-grid{grid-template-columns:1fr 1fr}.bottom-nav button{font-size:12px}.page-title{font-size:38px}}
 .summary-metrics{margin:12px 0 0}.summary-metrics .value{font-size:clamp(23px,5vw,29px)}.route-canvas{margin-top:12px}
+
+/* Shared semantic tokens keep the two palettes consistent everywhere. */
+:root{
+ --bg:#101820;--ink:#f2f5f7;--primary:#cafa45;--primary-ink:#14200c;--primary-selected:#dfff85;
+ --button:#202f3b;--active-surface:#26363b;--active-border:#879e44;--hero-start:#293b3a;
+ --nav-bg:#17232ef7;--axis-bg:#202f3b;--timeline:#546672;--status-idle:#73848f;
+ --error-bg:#452a2a;--error-ink:#ffdddd;--error-border:#925653;--danger:#f7b4b1;
+ --chart-text:#a0b1bd;--chart-grid:#344551;--chart-reference:#8aaba8;--chart-primary:#cafa45;--chart-secondary:#68d8f6;
+ --route-bg:#172630;--route-grid:#30434e;--route-line:#cafa45;
+}
+:root[data-theme="light"]{
+ color-scheme:light;--bg:#f3f6f7;--ink:#14232b;--panel:#ffffff;--line:#d5dfe3;--muted:#536773;--accent:#426514;
+ --primary:#cafa45;--primary-ink:#14232b;--primary-selected:#e0fa90;
+ --button:#e9eff1;--active-surface:#e6eed9;--active-border:#779b50;--hero-start:#e9f0e2;
+ --nav-bg:#fffffff7;--axis-bg:#edf2f4;--timeline:#c4d2d8;--status-idle:#647b86;
+ --error-bg:#fff0ee;--error-ink:#842c2a;--error-border:#d9948d;--danger:#9c302a;
+ --chart-text:#536773;--chart-grid:#d5dfe3;--chart-reference:#779b50;--chart-primary:#426514;--chart-secondary:#286b96;
+ --route-bg:#edf2f4;--route-grid:#d5dfe3;--route-line:#286b96;
+}
+:root{background:var(--bg);color:var(--ink)}body{background:var(--bg)}
+button{color:var(--ink);background:var(--button);border-color:var(--line)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.state i{background:var(--status-idle)}
+.primary,.bottom-nav button.record-nav{background:var(--primary);border-color:var(--primary);color:var(--primary-ink)}
+.bottom-nav button.record-nav.chosen{background:var(--primary-selected);color:var(--primary-ink)}
+.hero-home{background:linear-gradient(145deg,var(--hero-start),var(--panel) 78%)}
+.bottom-nav{background:var(--nav-bg)}
+.bottom-nav button.chosen{background:var(--active-surface);color:var(--accent)}
+.analysis-tabs{background:var(--bg)}
+.analysis-tabs button.chosen{background:var(--active-surface);border-color:var(--active-border);color:var(--accent)}
+.axes>div,.sensor-list .axes>div{background:var(--axis-bg)}
+.timeline-bar{background:var(--timeline)}
+.err{background:var(--error-bg);color:var(--error-ink);border-color:var(--error-border)}
+.danger{color:var(--danger)}
+.header-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-shrink:0}
+.theme-control{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}
+.theme-control select{font:inherit;font-weight:650;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:8px 7px;min-height:44px;color:var(--ink);background:var(--button)}
+/* The pocket shield stays dark to avoid a bright display while recording. */
+.shield{color:#f2f5f7;color-scheme:dark;--muted:#a0b1bd;--accent:#cafa45;--line:#30414e;--ink:#f2f5f7;--button:#202f3b}
+@media(max-width:480px){.header-actions{flex-direction:column;align-items:flex-end;gap:5px}.theme-control select{min-height:44px}.theme-control span{font-size:11px}.brand{gap:7px}.brand h1{font-size:19px}}
