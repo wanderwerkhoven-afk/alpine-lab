@@ -5,18 +5,18 @@ import {segmentDistance,finite} from '../physics/metrics.ts';
 import {gpsQuality} from '../physics/pocket.ts';
 export type PlotPoint={t:number;y:number;breakBefore?:boolean};
 export type RoutePoint={lat:number;lon:number;breakBefore?:boolean};
-export type Analysis={count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;speed:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];route:RoutePoint[];turnAnalysis:ReturnType<typeof detectGpsTurns>};
+export type Analysis={count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];route:RoutePoint[];turnAnalysis:ReturnType<typeof detectGpsTurns>};
 export function analyzeSession(session:Session,samples:Sample[]):Analysis{
- const a:Analysis={count:samples.length,motionCount:0,gpsAccepted:0,gpsRejected:0,distanceM:null,descentM:null,speedMax:null,gMax:null,elapsedMs:0,pausedMs:null,speed:[],speedSources:{system:0,position:0},altitude:[],load:[],route:[],turnAnalysis:{turns:[],comparisons:0}};
+ const a:Analysis={count:samples.length,motionCount:0,gpsAccepted:0,gpsRejected:0,distanceM:null,descentM:null,speedMax:null,gMax:null,elapsedMs:0,pausedMs:null,speed:[],distanceTrend:[],descentEvents:[],speedSources:{system:0,position:0},altitude:[],load:[],route:[],turnAnalysis:{turns:[],comparisons:0}};
  const velocity=new VelocityEngine();
  const turnFixes:(Position|null)[]=[];
- let previous:Position|null=null,previousFix:number|null=null,baseline:number|null=null,lastMotion:number|null=null,pauseStart:number|null=null,pausedTime=0,pauseSeen=false,baselineMotion=true;
+ let previous:Position|null=null,previousFix:number|null=null,baseline:number|null=null,lastMotion:number|null=null,pauseStart:number|null=null,pausedTime=0,pauseSeen=false,baselineMotion=true,distanceBreak=true;
  const sorted=[...samples].sort((a,b)=>a.elapsedMs-b.elapsedMs);
  for(const sample of sorted){
   if(!Number.isFinite(sample.elapsedMs)||sample.elapsedMs<0)continue;
   const t=sample.elapsedMs;a.elapsedMs=Math.max(a.elapsedMs,t);
   if(sample.kind==='marker'){
-   if(['pause','resume','page_hidden','page_visible','stop','start'].includes(sample.label)){previous=null;baseline=null;baselineMotion=true;turnFixes.push(null);velocity.reset();}
+   if(['pause','resume','page_hidden','page_visible','stop','start'].includes(sample.label)){previous=null;baseline=null;baselineMotion=true;distanceBreak=true;turnFixes.push(null);velocity.reset();}
    if(sample.label.startsWith('gps_error_'))velocity.reset();
    if(sample.label==='pause'){pauseStart=t;pauseSeen=true;}
    if((sample.label==='resume'||sample.label==='stop')&&pauseStart!==null){pausedTime+=Math.max(0,t-pauseStart);pauseStart=null;}
@@ -38,11 +38,17 @@ export function analyzeSession(session:Session,samples:Sample[]):Analysis{
   a.gpsAccepted++;
   turnFixes.push(sample);
   const d=segmentDistance(previous,sample),connected=d!==null&&Number.isFinite(d);
-  if(connected){a.distanceM=(a.distanceM??0)+d!;}
+  if(connected){
+   const total=a.distanceM??0;
+   if(distanceBreak||!a.distanceTrend.length)a.distanceTrend.push({t:previous!.elapsedMs,y:total,breakBefore:true});
+   a.distanceM=total+d!;
+   a.distanceTrend.push({t,y:a.distanceM});
+   distanceBreak=false;
+  }else distanceBreak=true;
   const altitude=finite(sample.altitudeM),accuracy=finite(sample.altitudeAccuracyM);
   if(altitude!==null&&accuracy!==null&&accuracy>=0&&accuracy<=15&&sample.accuracyM<=30){
    a.altitude.push({t,y:altitude,breakBefore:!connected||baseline===null||a.altitude.length===0||a.altitude.at(-1)!.t<t-15000});
-   if(baseline!==null&&connected){const drop=baseline-altitude;if(Math.abs(drop)>=5){a.descentM=(a.descentM??0)+Math.max(0,drop);baseline=altitude;}}
+   if(baseline!==null&&connected){const drop=baseline-altitude;if(Math.abs(drop)>=5){const descent=Math.max(0,drop);a.descentM=(a.descentM??0)+descent;a.descentEvents.push({t,y:descent});baseline=altitude;}}
    else baseline=altitude;
   }else baseline=null;
   a.route.push({lat:sample.latitude,lon:sample.longitude,breakBefore:!connected});previous=sample;

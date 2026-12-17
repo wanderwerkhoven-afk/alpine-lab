@@ -55,3 +55,13 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 /* The pocket shield stays dark to avoid a bright display while recording. */
 .shield{color:#f2f5f7;color-scheme:dark;--muted:#a0b1bd;--accent:#cafa45;--line:#30414e;--ink:#f2f5f7;--button:#202f3b}
 @media(max-width:480px){.header-actions{flex-direction:column;align-items:flex-end;gap:5px}.theme-control select{min-height:44px}.theme-control span{font-size:11px}.brand{gap:7px}.brand h1{font-size:19px}}
+
+/* Compact in-card trends use the existing theme tokens and preserve the KPI grid. */
+.kpi-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.metric-trend{display:flex;flex-direction:column;min-width:0}
+.metric-trend .value{margin-bottom:6px}
+.kpi-trend{display:block;width:100%;height:34px;margin-top:auto;overflow:hidden}
+.kpi-trend-primary{color:var(--chart-primary)}
+.kpi-trend-secondary{color:var(--chart-secondary)}
+.kpi-trend-baseline{stroke:var(--chart-grid);stroke-width:1;stroke-opacity:.65;vector-effect:non-scaling-stroke}
+.kpi-trend-empty{display:flex;align-items:flex-end;justify-content:center;padding-bottom:3px;color:var(--muted);font-size:10px;border-bottom:1px dashed var(--line)}

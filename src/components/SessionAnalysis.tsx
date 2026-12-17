@@ -1,3 +1,5 @@
+import {KpiTrend} from './KpiTrend.tsx';
+import type {ReactNode} from 'react';
 import {smoothCurve} from '../visualization/smoothCurve.ts';
 import {useEffect,useRef,useState} from 'react';
 import {canvasColor,watchCanvasTheme} from '../theme/canvas.ts';
@@ -41,13 +43,21 @@ function Route({points}:{points:RoutePoint[]}){
  x.strokeStyle=canvasColor('--route-line');x.lineWidth=2.5;x.lineJoin='round';x.beginPath();projected.forEach((p,i)=>{if(!i||p.breakBefore)x.moveTo(px(p.x),py(p.y));else x.lineTo(px(p.x),py(p.y))});x.stroke();x.fillStyle=canvasColor('--route-line');for(const p of [projected[0],projected.at(-1)!]){x.beginPath();x.arc(px(p.x),py(p.y),4,0,Math.PI*2);x.fill();}};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points]);
  return <canvas className="route-canvas" role="img" aria-label="Lokale GPS-route zonder kaartondergrond; onderbrekingen niet verbonden" ref={ref}/>;
 }
-function Tile({name,value,unit}:{name:string;value:string;unit?:string}){return <div className="metric"><span>{name}</span><div className="value">{value}<small>{unit}</small></div></div>}
+function Tile({name,value,unit,trend}:{name:string;value:string;unit?:string;trend?:ReactNode}){return <div className={'metric'+(trend?' metric-trend':'')}><span>{name}</span><div className="value">{value}<small>{unit}</small></div>{trend}</div>}
+function SummaryTiles({a,compact=false}:{a:Analysis;compact?:boolean}){
+ return <div className={'metrics kpi-metrics'+(compact?' summary-metrics':'')}>
+  <Tile name={compact?'Afstand · GPS':'Afstand · GPS-schatting'} value={f(a.distanceM===null?null:a.distanceM/1000,2)} unit="km" trend={<KpiTrend points={a.distanceTrend} duration={a.elapsedMs} label="Cumulatieve GPS-afstand"/>}/>
+  <Tile name={compact?'Daling · GPS':'Daling · GPS-schatting'} value={f(a.descentM,0)} unit="m" trend={<KpiTrend points={a.descentEvents} duration={a.elapsedMs} label="Geschatte daling per tijdvak" mode="sum" accent="secondary"/>}/>
+  <Tile name="Topsnelheid · 1 s" value={f(a.speedMax)} unit="km/h" trend={<KpiTrend points={a.speed} duration={a.elapsedMs} label="Horizontaal snelheidsprofiel" accent="secondary"/>}/>
+  <Tile name={compact?'Piekbelasting':'Piekbelasting · ruw'} value={f(a.gMax,2)} unit="g" trend={<KpiTrend points={a.load} duration={a.elapsedMs} label="Maximale g-belasting per tijdvak" mode="max"/>}/>
+ </div>;
+}
 export function LatestSessionSummary({session}:{session:Session}){
  const [a,setA]=useState<Analysis|null>(null),[error,setError]=useState(false);
  useEffect(()=>{let mounted=true;setA(null);setError(false);void samplesFor(session.id).then(values=>{if(mounted)setA(analyzeSession(session,values))}).catch(()=>{if(mounted)setError(true)});return()=>{mounted=false}},[session.id]);
  if(error)return <p role="alert">Meetgegevens konden niet worden gelezen.</p>;
  if(!a)return <p>Meetgegevens laden…</p>;
- return <><Route points={a.route}/><div className="metrics summary-metrics"><Tile name="Afstand · GPS" value={f(a.distanceM===null?null:a.distanceM/1000,2)} unit="km"/><Tile name="Daling · GPS" value={f(a.descentM,0)} unit="m"/><Tile name="Topsnelheid · 1 s" value={f(a.speedMax)} unit="km/h"/><Tile name="Piekbelasting" value={f(a.gMax,2)} unit="g"/></div></>;
+ return <><Route points={a.route}/><SummaryTiles a={a} compact/></>;
 }
 function TurnAnalysis({analysis}:{analysis:Analysis['turnAnalysis']}){
  const {turns,comparisons}=analysis;
@@ -69,7 +79,7 @@ export function SessionAnalysis({session,close}:{session:Session;close:()=>void}
  return <section className="session-analysis"><button className="text-button" onClick={close}>← Alle sessies</button><h2 className="page-title">Sessieanalyse</h2><p>{new Date(session.startedAt).toLocaleString('nl-NL')} · {session.status==='stopped'?'Afgerond':'Onderbroken / niet afgerond'} · lokaal</p>
  {error&&<p role="alert" className="notice err">{error}</p>}{!a&&!error&&<p className="panel">Meetdata laden…</p>}{a&&<><section className="panel route-panel"><div className="section-title"><h2>GPS-route</h2><span className="muted">{a.gpsAccepted} geldige fixes</span></div><Route points={a.route}/><p className="hint">Routeprojectie zonder pistekaart; geen verbinding over meetgaten.</p></section>
  <div className="analysis-tabs" aria-label="Sessieanalyse">{([['overview','Overzicht'],['runs','Afdalingen'],['turns','Bochten'],['jumps','Sprongen']] as const).map(([k,label])=><button key={k} className={tab===k?'chosen':''} aria-pressed={tab===k} onClick={()=>setTab(k)}>{label}</button>)}</div>
- {tab==='overview'?<><div className="metrics"><Tile name="Afstand · GPS-schatting" value={f(a.distanceM===null?null:a.distanceM/1000,2)} unit="km"/><Tile name="Daling · GPS-schatting" value={f(a.descentM,0)} unit="m"/><Tile name="Topsnelheid · 1 s" value={f(a.speedMax)} unit="km/h"/><Tile name="Piekbelasting · ruw" value={f(a.gMax,2)} unit="g"/></div>
+ {tab==='overview'?<><SummaryTiles a={a}/>
  <section className="panel"><div className="section-title"><h2>Meetduur</h2><span className="muted">Tijdlijn</span></div><div className="hero-value">{duration(a.elapsedMs)}</div>{a.pausedMs!==null&&<><div className="timeline-bar"><i style={{width:Math.min(100,a.elapsedMs?(a.elapsedMs-a.pausedMs)/a.elapsedMs*100:0)+'%'}}/></div><div className="foot"><span>Opname: {duration(Math.max(0,a.elapsedMs-a.pausedMs))}</span><span>Handmatig gepauzeerd: {duration(a.pausedMs)}</span></div></>}<p className="hint">Opnametijd is geen actieve skitijd. Lift- en skiclassificatie zijn nog niet gevalideerd.</p></section>
  <div className="analysis-grid"><section className="panel"><h2>Snelheidsprofiel · horizontaal</h2><div className="hero-value">{f(a.speedMax)} <small>km/h top</small></div><Plot points={a.speed} label="Horizontale snelheid" unit="km/h" smooth/><p className="hint">iOS/browser: {a.speedSources.system} · Positieverschil (schatting): {a.speedSources.position}. Top minimaal 1 s aangehouden. Vloeiende weergave tussen meetpunten.</p></section><section className="panel"><h2>Hoogteprofiel · GPS</h2><Plot points={a.altitude} label="GPS-hoogte" unit="m" color="--chart-secondary"/></section><section className="panel"><h2>G-belasting · ruw</h2><Plot points={a.load} label="Totale specifieke kracht" unit="g"/></section><section className="panel"><h2>Meetkwaliteit</h2><div className="quality-grid"><Tile name="Motion-events" value={String(a.motionCount)}/><Tile name="GPS uitgesloten" value={String(a.gpsRejected)}/></div><p className="hint">Ontbrekende of afgekeurde waarden worden niet ingevuld.</p></section></div></>:tab==='turns'?<TurnAnalysis analysis={a.turnAnalysis}/>:<section className="panel empty-feature"><h2>{tab==='runs'?'Afdalingsanalyse':'Airtime & sprongen'}</h2><p>{tab==='runs'?'Automatische herkenning van afdalingen, liften, terreinhelling en pisteclassificatie is nog niet gevalideerd. Bekijk de werkelijke GPS-route en hoogte in Overzicht.':'Sprongdetectie en airtime vereisen gevalideerde referentiemetingen.'}</p><button className="secondary" onClick={()=>setTab('overview')}>Bekijk beschikbare metingen</button></section>}</>}
  </section>
