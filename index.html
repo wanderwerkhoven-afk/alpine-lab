@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#101820" />
+  <style>html{background:#101820;color:#eff6f8}html[data-theme="light"]{background:#F3F6F7;color:#17232e}</style>
   <script>
     // Apply the stored theme before rendering the application.
     (function(){
@@ -20,5 +21,40 @@
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <title>Alpine Lab — Ski Performance</title>
 </head>
-<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
+<body>
+  <div id="root"><main id="boot-fallback" style="max-width:380px;margin:12vh auto;padding:24px;color:inherit;font-family:system-ui,sans-serif">
+    <h1 style="font-size:24px">ALPINE LAB</h1>
+    <p id="boot-status" role="status">App laden…</p>
+    <button id="boot-retry" type="button" hidden style="padding:12px 18px;font:inherit;border:0;border-radius:8px;background:#cafa45;color:#17220a">Opnieuw laden</button>
+    <p id="boot-help" hidden style="font-size:14px;line-height:1.5">Controleer je internetverbinding en laad opnieuw. Lokaal opgeslagen meetsessies worden niet verwijderd.</p>
+  </main></div>
+  <script>
+    (function(){
+      function showRetry(){
+        var status=document.getElementById('boot-status'),retry=document.getElementById('boot-retry'),help=document.getElementById('boot-help');
+        if(!status||!retry||!help)return;
+        status.textContent='De app kon nog niet worden geladen.';
+        retry.hidden=false;help.hidden=false;
+      }
+      window.addEventListener('error',showRetry,true);
+      window.addEventListener('unhandledrejection',showRetry);
+      window.setTimeout(showRetry,8000);
+      var retry=document.getElementById('boot-retry');
+      retry.addEventListener('click',function(){
+        retry.disabled=true;document.getElementById('boot-status').textContent='Nieuwe versie controleren…';
+        var reloaded=false;
+        function reload(){if(reloaded)return;reloaded=true;var url=new URL(location.href);url.searchParams.set('retry',Date.now().toString());location.replace(url.href);}
+        if(navigator.serviceWorker){
+          navigator.serviceWorker.addEventListener('controllerchange',reload,{once:true});
+          navigator.serviceWorker.getRegistration().then(function(reg){
+            if(!reg){reload();return;}
+            return reg.update().catch(function(){}).then(function(){if(reg.waiting){reg.waiting.postMessage({type:'ACTIVATE_UPDATE'});}else reload();});
+          }).catch(reload);
+          setTimeout(reload,3500);
+        }else reload();
+      });
+    })();
+  </script>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
 </html>

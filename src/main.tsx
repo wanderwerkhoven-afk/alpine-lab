@@ -9,6 +9,8 @@ import type {Session,SensorStatus} from './sensors/types.ts';
 import {SessionAnalysis,LatestSessionSummary} from './components/SessionAnalysis.tsx';
 import {HoldButton} from './components/HoldButton.tsx';
 import {POCKET_UNLOCK_MS,POCKET_CONFIRM_MS,POCKET_CONFIRM_WINDOW_MS,POCKET_RELOCK_MS} from './interaction/holdGesture.ts';
+import {AppErrorBoundary} from './components/AppErrorBoundary.tsx';
+import {activateAppUpdate,registerAppUpdate,subscribeAppUpdate} from './storage/appUpdate.ts';
 import {Trace} from './components/Trace.tsx';
 import {useTheme} from './theme/useTheme.ts';
 import {parseTheme} from './theme/preferences.ts';
@@ -21,6 +23,7 @@ function Metric({name,value,unit,detail}:{name:string;value:string;unit?:string;
 function App(){
  const theme=useTheme();
  const s=useSyncExternalStore(recorder.subscribe,recorder.getSnapshot);const [motion,setMotion]=useState(true),[gps,setGps]=useState(false),[page,setPage]=useState<'home'|'tracker'|'live'|'history'|'routes'>('home'),[history,setHistory]=useState<Session[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [updateReady,setUpdateReady]=useState(false);
  const [loaded,setLoaded]=useState(false);const [selected,setSelected]=useState<Session|null>(null);
  const [shield,setShield]=useState(false),[armed,setArmed]=useState(false);const pocket=page==='tracker';
  const active=s.session?.status==='recording',paused=s.session?.status==='paused',inSession=active||paused;
@@ -30,6 +33,7 @@ function App(){
  const issues:Record<string,string>={stale:'Verouderde GPS-fix',duplicate:'Dubbele GPS-fix',out_of_order:'GPS-fix buiten volgorde',poor_accuracy:'GPS-nauwkeurigheid onvoldoende'};
  const refresh=async()=>{try{setHistory(await sessions());setLoaded(true)}catch(e){setError('Sessies lezen mislukt: '+String(e));}};
  useEffect(()=>{void refresh()},[]);
+ useEffect(()=>subscribeAppUpdate(setUpdateReady),[]);
  useEffect(()=>{if(!active){setShield(false);setArmed(false)}},[active]);
  useEffect(()=>{if(!armed)return;const timeout=window.setTimeout(()=>setArmed(false),POCKET_CONFIRM_WINDOW_MS);return()=>window.clearTimeout(timeout)},[armed]);
  useEffect(()=>{if(!active||!s.session?.pocket)return;
@@ -60,6 +64,7 @@ function App(){
   <div inert={!!(shield&&active)}>
   <header><div className="brand"><div className="brand-mark" aria-hidden="true"/><div><h1>ALPINE<span>LAB</span></h1><p>{page==='tracker'?'Pocket Mode':page==='live'?'Sensor Lab':'Ski performance'}</p></div></div><div className="header-actions"><div className={'state '+(active?'on':'')}><i/>{active?'Opname':paused?'Gepauzeerd':'Gereed'}</div><label className="theme-control"><span>Thema</span><select aria-label="Thema" value={theme.preference} onChange={e=>theme.choose(parseTheme(e.target.value))}><option value="dark">Donker</option><option value="light">Licht</option><option value="system">Systeem</option></select></label></div></header>
   <nav className="bottom-nav" aria-label="Navigatie">{([['home','Home','⌂'],['history','Analyse','▥'],['tracker','Opnemen','◉'],['routes','Routes','↗'],['live','Lab','⌁']] as const).map(([key,label,icon])=><button key={key} className={(page===key?'chosen ':'')+(key==='tracker'?'record-nav':'')} aria-current={page===key?'page':undefined} onClick={()=>key==='tracker'?startPocket():navigate(key)} disabled={key==='tracker'&&(!loaded||busy)} aria-label={key==='tracker'?'Opnemen: beweging en GPS':undefined}><span className="nav-icon" aria-hidden="true">{icon}</span>{label}</button>)}</nav>
+  {updateReady&&!inSession&&<section className="panel"><p>Nieuwe appversie beschikbaar. Je lokale sessies blijven bewaard.</p><button className="primary full" disabled={busy} onClick={()=>void perform(async()=>{if(!await activateAppUpdate())throw Error('Bijwerken is niet gelukt. Sluit de app en open deze opnieuw.');})}>App bijwerken</button></section>}
   {(error||s.error)&&<div className="notice err" role="alert">{error||s.error}{s.pending>0&&<button onClick={()=>void perform(()=>recorder.flush())}>Opslag opnieuw proberen</button>}</div>}
   {!inSession&&interrupted&&<section className="panel recovery-card"><h2>Opname herstellen</h2><p>De vorige sessie is onderbroken. Lokaal opgeslagen data blijft behouden. Hervat dezelfde sessie of sluit haar af.</p><div className="actions"><button className="primary" disabled={busy} onClick={resumeInterrupted}>Hervat opname</button><button disabled={busy} onClick={()=>void perform(()=>closeInterrupted(interrupted))}>Bewaar als onderbroken</button></div></section>}
   {page==='home'?<><section className="intro-home"><p className="eyebrow">Jouw ski performance</p><h2 className="page-title">Klaar voor de berg?</h2><p>Meet, ontdek en analyseer je eigen ski-data.</p></section><div className="home-grid"><section className="panel hero-home"><span className="eyebrow">POCKET MODE</span><h2>Elke bocht telt.</h2><p>Registreer je bewegingen met je telefoon in je rechterbroekzak.</p><button className="primary full" onClick={startPocket} disabled={!loaded||busy||(!inSession&&!!interrupted)}>{inSession?'◉ Naar actieve opname':'◉ Start opname'}</button><p className="hint">Beweging en GPS · start stilstaand, geef zo nodig toestemming en steek je telefoon in je zak.</p></section><section className="panel season-card"><div className="section-title"><h2>Jouw sessies</h2><button className="text-button" onClick={()=>navigate('history')}>Analyse ↗</button></div><div className="hero-value">{finished.length} <small>afgerond</small></div><p>{history.length} lokaal opgeslagen sessies · inclusief onderbroken opnames</p></section></div><section className="panel"><div className="section-title"><h2>Laatste meetsessie</h2></div>{latest?<><h3>{new Date(latest.startedAt).toLocaleString('nl-NL')}</h3><p>{latest.motionEnabled?'Beweging ':''}{latest.gpsEnabled?'GPS':''} · Afgerond</p><LatestSessionSummary key={latest.id} session={latest}/><button className="secondary full" onClick={()=>openSession(latest)}>Open analyse ↗</button></>:<p className="empty">Nog geen afgeronde sessie. Start een meting om je eigen data te zien.</p>}</section><section className="panel shortcut"><div><h2>Sensor Lab</h2><p>Live signalen, meetfrequentie en ruwe meetgegevens.</p></div><button onClick={()=>navigate('live')}>Open ↗</button></section></>:page==='routes'?<><h2 className="page-title">Jouw routes</h2><p>Bekijk de lokale GPS-routes uit je eigen opnames. Er is nog geen pistekaart of gebiedsdatabase gekoppeld.</p><div className="panel route-list">{history.filter(i=>i.gpsEnabled&&i.status==='stopped').length===0?<p className="empty">Nog geen afgeronde opnames met GPS. Schakel GPS in bij je volgende meting.</p>:history.filter(i=>i.gpsEnabled&&i.status==='stopped').map(item=><article className="history" key={item.id}><h3>{new Date(item.startedAt).toLocaleString('nl-NL')}</h3><button onClick={()=>openSession(item)}>Bekijk route en analyse ↗</button></article>)}</div></>:page!=='history'?<>
@@ -100,5 +105,5 @@ function App(){
   </div></div>}
  </main>
 }
-createRoot(document.getElementById('root')!).render(<App/>);
-if(import.meta.env.PROD&&'serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(e=>console.warn('Offline cache niet beschikbaar',e));});}
+createRoot(document.getElementById('root')!).render(<AppErrorBoundary onRetry={()=>{void recorder.flush().catch(()=>{}).finally(()=>location.reload());}}><App/></AppErrorBoundary>);
+if(import.meta.env.PROD&&'serviceWorker' in navigator){if(document.readyState==='complete')void registerAppUpdate();else window.addEventListener('load',()=>void registerAppUpdate(),{once:true});}
