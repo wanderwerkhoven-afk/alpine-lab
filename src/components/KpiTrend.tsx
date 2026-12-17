@@ -1,11 +1,12 @@
 import {useId} from 'react';
 import type {PlotPoint} from '../analytics/session.ts';
+import {speedProfile} from '../visualization/speedProfile.ts';
 import {smoothCurve} from '../visualization/smoothCurve.ts';
 import {compactTrend,trendBars} from '../visualization/kpiTrends.ts';
 
-type Props={points:PlotPoint[];duration:number;label:string;mode?:'line'|'max'|'sum';accent?:'primary'|'secondary';emptyText?:string};
+type Props={points:PlotPoint[];duration:number;label:string;mode?:'line'|'max'|'sum';accent?:'primary'|'secondary';emptyText?:string;continuousSpeed?:boolean};
 const W=164,H=32,LEFT=3,RIGHT=161,TOP=3,BOTTOM=29;
-export function KpiTrend({points,duration,label,mode='line',accent='primary',emptyText='Geen profiel'}:Props){
+export function KpiTrend({points,duration,label,mode='line',accent='primary',emptyText='Geen profiel',continuousSpeed=false}:Props){
  const gradientId=useId();
  const entries=points.filter(p=>Number.isFinite(p.t)&&Number.isFinite(p.y));
  if(!entries.length)return <div className="kpi-trend kpi-trend-empty" aria-label={label+': geen geldige gegevens'}><span>{emptyText}</span></div>;
@@ -22,8 +23,8 @@ export function KpiTrend({points,duration,label,mode='line',accent='primary',emp
  }
  let max=0;for(const p of entries)max=Math.max(max,p.y);
  const py=(y:number)=>BOTTOM-(BOTTOM-TOP)*y/Math.max(max,1e-9);
- const runs=smoothCurve(compactTrend(points,span));
- return <svg className={'kpi-trend kpi-trend-'+accent} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label}>
+ const runs=continuousSpeed?speedProfile(entries).runs:smoothCurve(compactTrend(points,span));
+ return <svg className={'kpi-trend kpi-trend-'+accent} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label+(continuousSpeed?"; vloeiende geïnterpoleerde weergave":"")}>
   <defs><linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="currentColor" stopOpacity=".23"/><stop offset="100%" stopColor="currentColor" stopOpacity="0"/></linearGradient></defs>
   <line x1={LEFT} x2={RIGHT} y1={BOTTOM} y2={BOTTOM} className="kpi-trend-baseline"/>
   {runs.map(({first,segments},i)=>{
