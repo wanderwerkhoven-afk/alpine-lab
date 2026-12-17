@@ -2,7 +2,9 @@ import {KpiTrend} from './KpiTrend.tsx';
 import type {ReactNode} from 'react';
 import {smoothCurve} from '../visualization/smoothCurve.ts';
 import {speedProfile} from '../visualization/speedProfile.ts';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {ChartInspector} from './ChartInspector.tsx';
+import {curveValue,nearestObservation} from '../visualization/chartSelection.ts';
 import {canvasColor,watchCanvasTheme} from '../theme/canvas.ts';
 import type {Sample,Session} from '../sensors/types.ts';
 import {analyzeSession,type Analysis,type PlotPoint,type RoutePoint} from '../analytics/session.ts';
@@ -11,11 +13,18 @@ const f=(n:number|null,d=1)=>n===null?'—':n.toLocaleString('nl-NL',{maximumFra
 const duration=(ms:number)=>{let s=Math.floor(ms/1000);return Math.floor(s/3600)+'u '+Math.floor(s/60)%60+'m '+s%60+'s'};
 function Plot({points,unit,color='--chart-primary',label,smooth=false,curved=false}:{points:PlotPoint[];unit:string;color?:string;label:string;smooth?:boolean;curved?:boolean}){
  const ref=useRef<HTMLCanvasElement>(null);
+ const profile=useMemo(()=>smooth?speedProfile(points):null,[smooth,points]);
+ const curves=useMemo(()=>curved?smoothCurve(points):[],[curved,points]);
+ const shown=profile?.points??points;
+ const start=shown[0]?.t??0,end=shown.at(-1)?.t??0,span=Math.max(1,end-start);
+ const {min,max}=useMemo(()=>{
+  let min=points[0]?.y??0,max=min;for(const p of points){min=Math.min(min,p.y);max=Math.max(max,p.y)}
+  if(min===max){min-=1;max+=1;}const pad=(max-min)*.08;min-=pad;max+=pad;if(smooth)min=0;
+  return {min,max};
+ },[points,smooth]);
  useEffect(()=>{const c=ref.current;if(!c)return;const paint=()=>{const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;const dpr=window.devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;const x=c.getContext('2d');if(!x)return;x.scale(dpr,dpr);const left=48,right=w-12,top=25,bottom=h-28;
- const profile=smooth?speedProfile(points):null;
  if(!points.length||(smooth&&!profile?.points.length)){x.fillStyle=canvasColor('--chart-text');x.font='12px system-ui';x.textAlign='center';x.fillText('Geen geldige metingen',w/2,h/2);return;}
- let min=points[0].y,max=min;for(const p of points){min=Math.min(min,p.y);max=Math.max(max,p.y)}if(min===max){min-=1;max+=1;}const pad=(max-min)*.08;min-=pad;max+=pad;if(smooth)min=0;
- const start=(profile?.points??points)[0].t,end=(profile?.points??points).at(-1)!.t,span=Math.max(1,end-start),px=(t:number)=>left+(t-start)/span*(right-left),py=(y:number)=>bottom-(y-min)/(max-min)*(bottom-top);
+ const px=(t:number)=>left+(t-start)/span*(right-left),py=(y:number)=>bottom-(y-min)/(max-min)*(bottom-top);
  x.font='10px system-ui';x.fillStyle=canvasColor('--chart-text');x.textBaseline='middle';const tickStep=(max-min)/3;const decimals=Math.max(unit==='g'?1:0,tickStep<2?1:0,tickStep<.2?2:0);for(let i=0;i<4;i++){const y=min+(max-min)*i/3;x.strokeStyle=canvasColor('--chart-grid');x.beginPath();x.moveTo(left,py(y));x.lineTo(right,py(y));x.stroke();x.fillText(y.toFixed(decimals),0,py(y));}
  const stroke=canvasColor(color);x.strokeStyle=stroke;x.lineWidth=smooth?2.5:1.8;x.lineCap='round';x.lineJoin='round';
  if(profile){
@@ -34,7 +43,7 @@ function Plot({points,unit,color='--chart-primary',label,smooth=false,curved=fal
    trace();x.stroke();
   }
  }else if(curved){
-  for(const run of smoothCurve(points)){
+  for(const run of curves){
    x.beginPath();x.moveTo(px(run.first.t),py(run.first.y));
    if(!run.segments.length){x.fillStyle=stroke;x.arc(px(run.first.t),py(run.first.y),2.5,0,Math.PI*2);x.fill();continue;}
    for(const {c1,c2,to} of run.segments)x.bezierCurveTo(px(c1.t),py(c1.y),px(c2.t),py(c2.y),px(to.t),py(to.y));
@@ -44,8 +53,12 @@ function Plot({points,unit,color='--chart-primary',label,smooth=false,curved=fal
   x.beginPath();for(let i=0;i<points.length;i++){const p=points[i];if(i===0||p.breakBefore)x.moveTo(px(p.t),py(p.y));else x.lineTo(px(p.t),py(p.y));}x.stroke();
   if(points.length===1){x.fillStyle=stroke;x.beginPath();x.arc(px(points[0].t),py(points[0].y),3,0,Math.PI*2);x.fill();}
  }
- x.textBaseline='alphabetic';x.fillStyle=canvasColor('--chart-text');x.fillText(unit,0,10);x.fillText(duration(start),left,h-7);x.textAlign='right';x.fillText(duration(end),right,h-7);};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,unit,color,smooth,curved]);
- return <canvas className="analysis-chart" role="img" aria-label={label+'; tijd sinds start'+(smooth?'; vloeiend gereconstrueerd tussen eerste en laatste meting, lichte zones zijn onderbrekingen of bronwissels':'; onderbrekingen niet verbonden')} ref={ref}/>;
+ x.textBaseline='alphabetic';x.fillStyle=canvasColor('--chart-text');x.fillText(unit,0,10);x.fillText(duration(start),left,h-7);x.textAlign='right';x.fillText(duration(end),right,h-7);};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,unit,color,smooth,curved,profile,curves,min,max,start,end,span]);
+ return <ChartInspector label={label} unit={unit} color={color} decimals={unit==='g'?2:1} start={start} end={start+span} insets={{left:48,right:12,top:25,bottom:28}} empty={!shown.length} resolve={(t,tolerance)=>{
+  const at=Math.min(t,end);
+  if(profile){const y=curveValue(profile.runs,at);return {t:at,value:y,vertical:y===null?undefined:(max-y)/(max-min),note:profile.gaps.some(g=>at>g.start&&at<g.end)?'Geïnterpoleerd · meetgat / bronwissel':'Vloeiende snelheidsschatting'};}
+  const p=nearestObservation(points,at,tolerance);return p?{t:p.t,value:p.y,vertical:(max-p.y)/(max-min)}:{t:at,value:null};
+ }}><canvas className="analysis-chart" role="img" aria-label={label+'; tijd sinds start'+(smooth?'; vloeiend gereconstrueerd tussen eerste en laatste meting, lichte zones zijn onderbrekingen of bronwissels':'; onderbrekingen niet verbonden')} ref={ref}/></ChartInspector>;
 }
 function Route({points}:{points:RoutePoint[]}){
  const ref=useRef<HTMLCanvasElement>(null);
@@ -85,10 +98,10 @@ function AdventureDuration({a}:{a:Analysis}){
 function Tile({name,value,unit,trend}:{name:string;value:string;unit?:string;trend?:ReactNode}){return <div className={'metric'+(trend?' metric-trend':'')}><span>{name}</span><div className="value">{value}<small>{unit}</small></div>{trend}</div>}
 function SummaryTiles({a,compact=false}:{a:Analysis;compact?:boolean}){
  return <div className={'metrics kpi-metrics'+(compact?' summary-metrics':'')}>
-  <Tile name={compact?'Afstand · GPS':'Afstand · GPS-schatting'} value={f(a.distanceM===null?null:a.distanceM/1000,2)} unit="km" trend={<KpiTrend points={a.distanceTrend} duration={a.elapsedMs} label="Cumulatieve GPS-afstand"/>}/>
-  <Tile name="Afdalingen · schatting" value={f(a.runAnalysis.count,0)} trend={<KpiTrend points={a.runAnalysis.runs.map(r=>({t:r.endMs,y:1}))} duration={a.elapsedMs} label="Aantal afdalingen per tijdvak" mode="sum" accent="secondary" emptyText={a.runAnalysis.count===null?"Onvoldoende data":"Geen afdalingen"}/>}/>
-  <Tile name="Topsnelheid · 1 s" value={f(a.speedMax)} unit="km/h" trend={<KpiTrend points={a.speed} duration={a.elapsedMs} label="Horizontaal snelheidsprofiel" accent="secondary" continuousSpeed/>}/>
-  <Tile name={compact?'Piekbelasting':'Piekbelasting · ruw'} value={f(a.gMax,2)} unit="g" trend={<KpiTrend points={a.load} duration={a.elapsedMs} label="Maximale g-belasting per tijdvak" mode="max"/>}/>
+  <Tile name={compact?'Afstand · GPS':'Afstand · GPS-schatting'} value={f(a.distanceM===null?null:a.distanceM/1000,2)} unit="km" trend={<KpiTrend points={a.distanceTrend.map(p=>({...p,y:p.y/1000}))} unit="km" decimals={2} duration={a.elapsedMs} label="Cumulatieve GPS-afstand"/>}/>
+  <Tile name="Afdalingen · schatting" value={f(a.runAnalysis.count,0)} trend={<KpiTrend points={a.runAnalysis.runs.map(r=>({t:r.endMs,y:1}))} duration={a.elapsedMs} label="Aantal afdalingen per tijdvak" decimals={0} mode="sum" accent="secondary" emptyText={a.runAnalysis.count===null?"Onvoldoende data":"Geen afdalingen"}/>}/>
+  <Tile name="Topsnelheid · 1 s" value={f(a.speedMax)} unit="km/h" trend={<KpiTrend points={a.speed} duration={a.elapsedMs} label="Horizontaal snelheidsprofiel" unit="km/h" accent="secondary" continuousSpeed/>}/>
+  <Tile name={compact?'Piekbelasting':'Piekbelasting · ruw'} value={f(a.gMax,2)} unit="g" trend={<KpiTrend points={a.load} duration={a.elapsedMs} label="Maximale g-belasting per tijdvak" unit="g" decimals={2} mode="max"/>}/>
  </div>;
 }
 export function LatestSessionSummary({session}:{session:Session}){
