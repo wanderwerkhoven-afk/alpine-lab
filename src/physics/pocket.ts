@@ -42,7 +42,7 @@ export function calibrate(samples:Motion[],elapsedMs:number):Calibration{
  // Conservative prototype thresholds, not a sensor certification.
  if(linearRms>0.6||gyroRms>8||gStd>0.05||Math.abs(gMean-1)>0.08)return fail('Te veel beweging tijdens de rustkalibratie.');
  if(Math.abs(gravity.y)<0.6*norm(gravity))return fail('De lange as van de telefoon lijkt niet voldoende verticaal.');
- return {state:'complete',sampleCount:valid.length,elapsedMs,gravity,linearBias,rotationBias,gMean,gStd,linearRms,gyroRms};
+ return {state:'complete',sampleCount:valid.length,elapsedMs,windowStartMs:samples[0].elapsedMs,windowEndMs:samples.at(-1)!.elapsedMs,gravity,linearBias,rotationBias,gMean,gStd,linearRms,gyroRms};
 }
 export function gpsQuality(s:Position,previousFix:number|null):'accepted'|'stale'|'duplicate'|'out_of_order'|'poor_accuracy'{
  if(previousFix!==null&&s.fixTimestampMs===previousFix)return 'duplicate';

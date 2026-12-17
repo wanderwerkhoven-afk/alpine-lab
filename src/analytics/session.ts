@@ -12,12 +12,14 @@ export function analyzeSession(session:Session,samples:Sample[]):Analysis{
  const velocity=new VelocityEngine();
  const runs=new RunDetector();
  const turnFixes:(Position|null)[]=[];
- let previous:Position|null=null,previousFix:number|null=null,baseline:number|null=null,lastMotion:number|null=null,pauseStart:number|null=null,pausedTime=0,pauseSeen=false,baselineMotion=true,distanceBreak=true;
+ let previous:Position|null=null,previousFix:number|null=null,baseline:number|null=null,lastMotion:number|null=null,pauseStart:number|null=null,pausedTime=0,pauseSeen=false,baselineMotion=true,distanceBreak=true,pocketValid=false;
  const sorted=[...samples].sort((a,b)=>a.elapsedMs-b.elapsedMs);
  for(const sample of sorted){
   if(!Number.isFinite(sample.elapsedMs)||sample.elapsedMs<0)continue;
   const t=sample.elapsedMs;a.elapsedMs=Math.max(a.elapsedMs,t);
   if(sample.kind==='marker'){
+   if(sample.label==='calibration_complete')pocketValid=true;
+   if(sample.label.startsWith('pocket_placement_start:')||['calibration_failed','calibration_interrupted','calibration_unavailable','pause','page_hidden'].includes(sample.label))pocketValid=false;
    if(sample.label==='stop'&&session.status==='stopped')runs.finish(t);
    else if(['pause','resume','page_hidden','page_visible','start','stop'].includes(sample.label)||sample.label.startsWith('gps_error_'))runs.gap();
    if(['pause','resume','page_hidden','page_visible','stop','start'].includes(sample.label)){previous=null;baseline=null;baselineMotion=true;distanceBreak=true;turnFixes.push(null);velocity.reset();}
@@ -28,6 +30,7 @@ export function analyzeSession(session:Session,samples:Sample[]):Analysis{
   }
   if(sample.kind==='motion'){
    a.motionCount++;
+   if(session.pocket&&(!pocketValid||sample.phase!=='tracking')){baselineMotion=true;continue;}
    const g=finite(sample.gLoad);
    if(g!==null&&g>=0){a.gMax=Math.max(a.gMax??g,g);a.load.push({t,y:g,breakBefore:baselineMotion||lastMotion===null||t-lastMotion>500});lastMotion=t;baselineMotion=false;}
    else baselineMotion=true;
