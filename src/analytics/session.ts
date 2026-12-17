@@ -21,10 +21,10 @@ export function analyzeSession(session:Session,samples:Sample[]):Analysis{
   if(sample.kind==='marker'){
    if(sample.label.startsWith(DYNAMIC_MARKER)){const ref=readReference(sample.label);if(ref)a.restReferences.push(ref);}
    if(sample.label==='calibration_complete')pocketValid=true;
-   if(sample.label.startsWith('pocket_placement_start:')||['calibration_failed','calibration_interrupted','calibration_unavailable','pause','page_hidden'].includes(sample.label))pocketValid=false;
+   if(sample.label.startsWith('pocket_placement_start:')||['calibration_failed','calibration_interrupted','calibration_unavailable','pause','resume','recording_recovered','page_hidden'].includes(sample.label))pocketValid=false;
    if(sample.label==='stop'&&session.status==='stopped')runs.finish(t);
-   else if(['pause','resume','page_hidden','page_visible','start','stop'].includes(sample.label)||sample.label.startsWith('gps_error_'))runs.gap();
-   if(['pause','resume','page_hidden','page_visible','stop','start'].includes(sample.label)){previous=null;baseline=null;baselineMotion=true;distanceBreak=true;turnFixes.push(null);velocity.reset();}
+   else if(['pause','resume','page_hidden','page_visible','recording_recovered','start','stop'].includes(sample.label)||sample.label.startsWith('gps_error_'))runs.gap();
+   if(['pause','resume','page_hidden','page_visible','recording_recovered','stop','start'].includes(sample.label)){previous=null;baseline=null;baselineMotion=true;distanceBreak=true;turnFixes.push(null);velocity.reset();}
    if(sample.label.startsWith('gps_error_'))velocity.reset();
    if(sample.label==='pause'){pauseStart=t;pauseSeen=true;}
    if((sample.label==='resume'||sample.label==='stop')&&pauseStart!==null){pausedTime+=Math.max(0,t-pauseStart);pauseStart=null;}

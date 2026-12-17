@@ -61,3 +61,9 @@ test('offline bias interpolation modifies only separate derived output and never
  assert.ok(toCSV(rows).includes('rest_corrected_linear_x_mps2'));
  assert.ok(toCSV(rows).includes('rest-bias-interpolated'));
 });
+test('after interrupted or timed-out initial calibration, fresh GPS-confirmed rest can recover without new movement',()=>{
+ const d=new DynamicCalibration();d.reset(false);
+ assert.equal(feed(d,0,8000,false,5).length,0);
+ assert.equal(feed(d,8020,18000,false,0).length,1);
+ assert.equal(feed(d,18020,26000,false,0).length,0);
+});

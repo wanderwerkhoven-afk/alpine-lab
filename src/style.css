@@ -66,3 +66,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .kpi-trend-baseline{stroke:var(--chart-grid);stroke-width:1;stroke-opacity:.65;vector-effect:non-scaling-stroke}
 .kpi-trend-empty{display:flex;align-items:flex-end;justify-content:center;padding-bottom:3px;color:var(--muted);font-size:10px;border-bottom:1px dashed var(--line)}
 .run-list{list-style:none;padding:0;margin:0 0 12px}.run-list li{padding:10px 0;border-bottom:1px solid var(--line)}.run-list li p{margin:4px 0}
+/* One-tap pocket recording: dark in both themes, with no active recording controls. */
+.pocket-shield{background:#000;padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom));touch-action:manipulation}
+.pocket-shield .shield-content{width:100%;max-width:330px;gap:14px}
+.pocket-record-state{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:650;color:#a6bc91}
+.pocket-record-state i{width:8px;height:8px;border-radius:50%;background:#a5d34f}
+.pocket-shield .shield-time{color:#d9e2d6}
+.pocket-shield.shield-quiet .shield-time{font-size:35px;color:#95a391}
+.pocket-shield.shield-quiet h2{color:#b6c8a9;font-size:19px}
+.pocket-shield.shield-quiet p{color:#858e85}
+.pocket-shield .shield-unlock{background:#101510;color:#b1bfaa;border-color:#263026;margin-top:22px}
+.pocket-shield .pocket-alert,.pocket-shield.shield-quiet .pocket-alert{color:#ffc185}
+.recovery-card{display:grid;gap:10px;border-color:var(--accent)}

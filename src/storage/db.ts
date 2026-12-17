@@ -37,3 +37,16 @@ export async function removeSession(id:string):Promise<void>{
  cursor.onsuccess=()=>{const c=cursor.result;if(c){c.delete();c.continue();}};
  });
 }
+
+// Cursor reads one committed row rather than loading an entire ski day.
+export async function lastSampleFor(id:string):Promise<Sample|null>{
+ const d=await db();
+ return new Promise((resolve,reject)=>{
+  const req=d.transaction('samples','readonly').objectStore('samples').index('sessionId').openCursor(IDBKeyRange.only(id),'prev');
+  req.onsuccess=()=>resolve(req.result?.value??null);req.onerror=()=>reject(req.error);
+ });
+}
+export async function closeInterrupted(s:Session){
+ const last=await lastSampleFor(s.id);
+ await saveSession({...s,status:'interrupted',endedAt:last?.timestampMs??s.startedAt});
+}

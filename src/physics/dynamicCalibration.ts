@@ -15,7 +15,7 @@ export class DynamicCalibration{
  private up:Vector|null=null;
  private latched=true; // initial calibration already represents the first stop
  private movementStart:number|null=null;
- reset(){this.gps=[];this.rest=[];this.lastFix=null;this.lastMotion=null;this.up=null;this.movementStart=null;this.latched=true;}
+ reset(requireMovement=true){this.gps=[];this.rest=[];this.lastFix=null;this.lastMotion=null;this.up=null;this.movementStart=null;this.latched=requireMovement;}
  private clearRest(){this.rest=[];this.up=null;}
  private moving(t:number){
   this.clearRest();
@@ -107,7 +107,7 @@ export function offlineRestCorrection(samples:Sample[]):Map<Motion,CorrectedMoti
  for(const s of sorted){
   if(!Number.isFinite(s.elapsedMs))continue;
   if(s.kind==='marker'){
-   if(['start','pause','resume','stop','page_hidden','page_visible','calibration_interrupted','calibration_failed'].includes(s.label)||s.label.startsWith('pocket_placement_start:')||s.label.startsWith('motion_gap_ms_'))finish();
+   if(['start','pause','resume','stop','page_hidden','page_visible','recording_recovered','calibration_interrupted','calibration_failed'].includes(s.label)||s.label.startsWith('pocket_placement_start:')||s.label.startsWith('motion_gap_ms_'))finish();
    const ref=readReference(s.label);
    if(ref){
     const t=s.label.startsWith(DYNAMIC_MARKER)&&Number.isFinite(ref.windowStartMs)&&Number.isFinite(ref.windowEndMs)?(ref.windowStartMs!+ref.windowEndMs!)/2:ref.elapsedMs;
