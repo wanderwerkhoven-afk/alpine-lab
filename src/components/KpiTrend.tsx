@@ -3,12 +3,12 @@ import type {PlotPoint} from '../analytics/session.ts';
 import {smoothCurve} from '../visualization/smoothCurve.ts';
 import {compactTrend,trendBars} from '../visualization/kpiTrends.ts';
 
-type Props={points:PlotPoint[];duration:number;label:string;mode?:'line'|'max'|'sum';accent?:'primary'|'secondary'};
+type Props={points:PlotPoint[];duration:number;label:string;mode?:'line'|'max'|'sum';accent?:'primary'|'secondary';emptyText?:string};
 const W=164,H=32,LEFT=3,RIGHT=161,TOP=3,BOTTOM=29;
-export function KpiTrend({points,duration,label,mode='line',accent='primary'}:Props){
+export function KpiTrend({points,duration,label,mode='line',accent='primary',emptyText='Geen profiel'}:Props){
  const gradientId=useId();
  const entries=points.filter(p=>Number.isFinite(p.t)&&Number.isFinite(p.y));
- if(!entries.length)return <div className="kpi-trend kpi-trend-empty" aria-label={label+': geen geldige gegevens'}><span>Geen profiel</span></div>;
+ if(!entries.length)return <div className="kpi-trend kpi-trend-empty" aria-label={label+': geen geldige gegevens'}><span>{emptyText}</span></div>;
  const span=Math.max(1,duration,entries.at(-1)!.t);
  const px=(t:number)=>LEFT+(RIGHT-LEFT)*t/span;
  if(mode!=='line'){
