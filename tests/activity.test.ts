@@ -1,0 +1,27 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {activityDuration,type ActivityFix} from '../src/analytics/activity.ts';
+import {analyzeSession} from '../src/analytics/session.ts';
+import type {Position,Sample,Session} from '../src/sensors/types.ts';
+const section=(start:number,length:number,alt:number,rate:number,speed:number|null,breakBefore=false):ActivityFix[]=>Array.from({length:length+1},(_,i)=>({t:(start+i)*1000,altitude:alt+rate*i,speed,breakBefore:i===0&&breakBefore}));
+test('separates ski, lift and rest with no double counting',()=>{
+ const rows=[...section(0,60,2200,-2,8),...section(61,60,2080,2,4),...section(122,30,2200,0,0)];
+ const a=activityDuration(rows,152000,[{startMs:0,endMs:60000,distanceM:480,dropM:120,endReason:'ascent'}]);
+ assert.ok(a.skiMs>=55000);assert.ok(a.liftMs>=50000);assert.ok(a.stillMs>=29000);
+ assert.equal(a.skiMs+a.liftMs+a.stillMs+a.unknownMs,152000);
+});
+test('unknown, pauses, missing speeds, short zero and flat movement are not rest or skiing',()=>{
+ const rows=[...section(0,10,2200,0,null),...section(30,2,2200,0,0,true),...section(50,10,2200,0,4,true)];
+ assert.deepEqual(activityDuration(rows,80000,[]),{skiMs:0,liftMs:0,stillMs:0,unknownMs:80000});
+});
+test('gaps never count as activity; near-zero horizontal speed with rising height is not rest',()=>{
+ const rows=[...section(0,10,2200,0,0),...section(40,40,2200,2,0,true)];
+ const a=activityDuration(rows,80000,[]);assert.equal(a.stillMs,10000);assert.equal(a.unknownMs,70000);
+});
+test('session integrates classification with pause markers and actual observed times',()=>{
+ const session:Session={id:'x',startedAt:0,endedAt:30000,status:'stopped',gpsEnabled:true,motionEnabled:false};
+ const gps=(t:number):Position=>({kind:'gps',sessionId:'x',timestampMs:t,elapsedMs:t,fixTimestampMs:t,latitude:47,longitude:10,accuracyM:3,altitudeM:1000,altitudeAccuracyM:3,speedMps:0,headingDeg:null,quality:'accepted'});
+ const marker=(t:number,label:string):Sample=>({kind:'marker',sessionId:'x',timestampMs:t,elapsedMs:t,label});
+ const rows:Sample[]=[...Array.from({length:11},(_,i)=>gps(i*1000)),marker(10000,'pause'),marker(20000,'resume'),...Array.from({length:11},(_,i)=>gps(20000+i*1000)),marker(30000,'stop')];
+ const a=analyzeSession(session,rows);assert.equal(a.activity.stillMs,20000);assert.equal(a.activity.unknownMs,10000);
+});

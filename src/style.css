@@ -86,3 +86,19 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .hold-button.holding::before{animation:pocket-hold var(--hold-duration) linear forwards}
 @keyframes pocket-hold{to{transform:scaleX(1)}}
 .hold-button.primary::before{background:#0003}
+/* Ski adventure: share of total elapsed time, not a chronological sequence. */
+.adventure-panel{--activity-ski:#cafa45;--activity-lift:#68d8f6;--activity-still:#c5cdd1;--activity-unknown:#40525d}
+:root[data-theme="light"] .adventure-panel{--activity-ski:#70b82f;--activity-lift:#418fca;--activity-still:#c5cdd1;--activity-unknown:#e5eaed}
+.adventure-bar{display:flex;height:9px;overflow:hidden;background:var(--activity-unknown)}
+.adventure-bar i{flex-shrink:0;height:100%}
+.adventure-panel .activity-ski{background:var(--activity-ski)}
+.adventure-panel .activity-lift{background:var(--activity-lift)}
+.adventure-panel .activity-still{background:var(--activity-still)}
+.adventure-panel .activity-unknown{background:repeating-linear-gradient(135deg,var(--activity-unknown) 0,var(--activity-unknown) 4px,var(--panel) 4px,var(--panel) 7px)}
+.adventure-legend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:12px}
+.adventure-legend>div{display:grid;gap:3px;min-width:0}
+.adventure-legend span{display:flex;align-items:center;gap:5px;font-size:clamp(10px,2.9vw,13px);color:var(--muted);white-space:nowrap}
+.adventure-legend strong{font-weight:750;font-size:clamp(12px,3.8vw,16px);font-variant-numeric:tabular-nums;padding-left:13px}
+.adventure-legend i,.adventure-unknown i{display:inline-block;width:8px;height:8px;flex-shrink:0;border-radius:50%}
+.adventure-unknown{display:flex;align-items:center;gap:5px;margin-top:10px}
+.adventure-note{margin-top:7px}

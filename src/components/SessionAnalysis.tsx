@@ -57,6 +57,31 @@ function Route({points}:{points:RoutePoint[]}){
  x.strokeStyle=canvasColor('--route-line');x.lineWidth=2.5;x.lineJoin='round';x.beginPath();projected.forEach((p,i)=>{if(!i||p.breakBefore)x.moveTo(px(p.x),py(p.y));else x.lineTo(px(p.x),py(p.y))});x.stroke();x.fillStyle=canvasColor('--route-line');for(const p of [projected[0],projected.at(-1)!]){x.beginPath();x.arc(px(p.x),py(p.y),4,0,Math.PI*2);x.fill();}};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points]);
  return <canvas className="route-canvas" role="img" aria-label="Lokale GPS-route zonder kaartondergrond; onderbrekingen niet verbonden" ref={ref}/>;
 }
+const shortDuration=(ms:number)=>{
+ const s=Math.floor(Math.max(0,ms)/1000),h=Math.floor(s/3600),m=Math.floor(s/60)%60;
+ return (h?h+'u ':'')+(m||h?m+'m ':'')+(s%60)+'s';
+};
+function AdventureDuration({a}:{a:Analysis}){
+ const segments=[
+  {label:'Skiduur',ms:a.activity.skiMs,kind:'ski'},
+  {label:'Liftduur',ms:a.activity.liftMs,kind:'lift'},
+  {label:'Stilstand',ms:a.activity.stillMs,kind:'still'}
+ ];
+ const known=segments.reduce((sum,s)=>sum+s.ms,0);
+ const total=Math.max(0,a.elapsedMs);
+ const legend=segments.map(s=>s.label+': '+(known?shortDuration(s.ms):'onbekend')).join(', ');
+ return <section className="panel adventure-panel">
+  <div className="section-title"><h2>Jouw ski-avontuur</h2><span className="muted">Tijdlijn</span></div>
+  <div className="hero-value">{duration(total)}</div>
+  <div className="timeline-bar adventure-bar" role="img" aria-label={legend+(a.activity.unknownMs>0?', niet ingedeeld: '+shortDuration(a.activity.unknownMs):'')}>
+   {total>0&&segments.map(s=><i key={s.kind} className={'activity-'+s.kind} style={{width:(s.ms/total*100)+'%'}}/>)}
+   {total>0&&a.activity.unknownMs>0&&<i className="activity-unknown" style={{width:(a.activity.unknownMs/total*100)+'%'}}/>}
+  </div>
+  <div className="adventure-legend">{segments.map(s=><div key={s.kind}><span><i className={'activity-'+s.kind}/>{s.label}</span><strong>{known?shortDuration(s.ms):'—'}</strong></div>)}</div>
+  {a.activity.unknownMs>0&&<p className="hint adventure-unknown"><i className="activity-unknown"/>Niet ingedeeld: {shortDuration(a.activity.unknownMs)}{a.pausedMs!==null&&a.pausedMs>0?' · incl. '+shortDuration(a.pausedMs)+' handmatige pauze':''}</p>}
+  <p className="hint adventure-note">Geschatte activiteitstijden · GPS-classificatie nog niet gevalideerd.</p>
+ </section>;
+}
 function Tile({name,value,unit,trend}:{name:string;value:string;unit?:string;trend?:ReactNode}){return <div className={'metric'+(trend?' metric-trend':'')}><span>{name}</span><div className="value">{value}<small>{unit}</small></div>{trend}</div>}
 function SummaryTiles({a,compact=false}:{a:Analysis;compact?:boolean}){
  return <div className={'metrics kpi-metrics'+(compact?' summary-metrics':'')}>
@@ -102,7 +127,7 @@ export function SessionAnalysis({session,close}:{session:Session;close:()=>void}
  {error&&<p role="alert" className="notice err">{error}</p>}{!a&&!error&&<p className="panel">Meetdata laden…</p>}{a&&<><section className="panel route-panel"><div className="section-title"><h2>GPS-route</h2><span className="muted">{a.gpsAccepted} geldige fixes</span></div><Route points={a.route}/><p className="hint">Routeprojectie zonder pistekaart; geen verbinding over meetgaten.</p></section>
  <div className="analysis-tabs" aria-label="Sessieanalyse">{([['overview','Overzicht'],['runs','Afdalingen'],['turns','Bochten'],['jumps','Sprongen']] as const).map(([k,label])=><button key={k} className={tab===k?'chosen':''} aria-pressed={tab===k} onClick={()=>setTab(k)}>{label}</button>)}</div>
  {tab==='overview'?<><SummaryTiles a={a}/>
- <section className="panel"><div className="section-title"><h2>Meetduur</h2><span className="muted">Tijdlijn</span></div><div className="hero-value">{duration(a.elapsedMs)}</div>{a.pausedMs!==null&&<><div className="timeline-bar"><i style={{width:Math.min(100,a.elapsedMs?(a.elapsedMs-a.pausedMs)/a.elapsedMs*100:0)+'%'}}/></div><div className="foot"><span>Opname: {duration(Math.max(0,a.elapsedMs-a.pausedMs))}</span><span>Handmatig gepauzeerd: {duration(a.pausedMs)}</span></div></>}<p className="hint">Opnametijd is geen actieve skitijd. Lift- en skiclassificatie zijn nog niet gevalideerd.</p></section>
+ <AdventureDuration a={a}/>
  <div className="analysis-grid"><section className="panel"><h2>Snelheidsprofiel · horizontaal</h2><div className="hero-value">{f(a.speedMax)} <small>km/h top</small></div><Plot points={a.speed} label="Horizontale snelheid" unit="km/h" smooth/><p className="hint">iOS/browser: {a.speedSources.system} · Positieverschil (schatting): {a.speedSources.position}. Top minimaal 1 s aangehouden. Vloeiende schatting; lichte zones markeren onderbrekingen of bronwissels. Top is gebaseerd op meetwaarden, niet op de getekende lijn.</p></section><section className="panel"><h2>Hoogteprofiel · GPS</h2><Plot points={a.altitude} label="GPS-hoogte" unit="m" color="--chart-secondary" curved/></section><section className="panel"><h2>G-belasting · ruw</h2><Plot points={a.load} label="Totale specifieke kracht" unit="g"/></section><section className="panel"><h2>Meetkwaliteit</h2><div className="quality-grid"><Tile name="Motion-events" value={String(a.motionCount)}/><Tile name="GPS uitgesloten" value={String(a.gpsRejected)}/></div>{session.pocket&&<><p>Automatische rustreferenties: {a.restReferences.length}</p><p className="hint">CSV/JSON-export bevat afzonderlijke, achteraf biasgecorrigeerde acceleratie en rotatie. De grafiek en piekbelasting blijven ruw.</p></>}<p className="hint">Ontbrekende of afgekeurde waarden blijven in de meetdata leeg; alleen het snelheidsprofiel wordt visueel aangevuld.</p></section></div></>:tab==='turns'?<TurnAnalysis analysis={a.turnAnalysis}/>:tab==='runs'?<RunsAnalysis analysis={a.runAnalysis} references={a.restReferences}/>:<section className="panel empty-feature"><h2>Airtime & sprongen</h2><p>Sprongdetectie en airtime vereisen gevalideerde referentiemetingen.</p><button className="secondary" onClick={()=>setTab('overview')}>Bekijk beschikbare metingen</button></section>}</>}
  </section>
 }

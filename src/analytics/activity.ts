@@ -1,0 +1,85 @@
+import type {SkiRun} from './runs.ts';
+import type {Position} from '../sensors/types.ts';
+
+/** Estimates only, based on measured intervals; unobserved/unclassified time
+ * remains separate from stationary time. Never use visual interpolation. */
+export type ActivityFix={t:number;speed:number|null;altitude:number|null;breakBefore?:boolean};
+export type ActivityDuration={skiMs:number;liftMs:number;stillMs:number;unknownMs:number};
+const MAX_GAP=5000;
+export function activityFix(p:Position,speed:number|null,breakBefore:boolean):ActivityFix{
+ const measured=p.speedMps;
+ const v=measured!==null&&Number.isFinite(measured)&&measured>=0&&measured<=60?measured:speed;
+ const altitude=p.altitudeM!==null&&Number.isFinite(p.altitudeM)&&p.altitudeAccuracyM!==null&&Number.isFinite(p.altitudeAccuracyM)&&p.altitudeAccuracyM>=0&&p.altitudeAccuracyM<=15?p.altitudeM:null;
+ return {t:p.elapsedMs,speed:v!==null&&Number.isFinite(v)&&v>=0&&v<=60?v:null,altitude,breakBefore};
+}
+export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,runs:readonly SkiRun[]):ActivityDuration{
+ const total=Number.isFinite(elapsedMs)?Math.max(0,elapsedMs):0;
+ const a:ActivityDuration={skiMs:0,liftMs:0,stillMs:0,unknownMs:total};
+ const groups:ActivityFix[][]=[];let group:ActivityFix[]=[];
+ for(const p of fixes){
+  if(!Number.isFinite(p.t)||p.t<0||p.t>total)continue;
+  const prev=group.at(-1);
+  if(prev&&p.t<=prev.t)continue;
+  if(!prev||p.breakBefore||p.t-prev.t>MAX_GAP){group=[];groups.push(group);}
+  group.push(p);
+ }
+ let runIndex=0;
+ for(const g of groups){
+  if(g.length<2)continue;
+  // Qualify sustained near-zero speed separately; a single zero is not rest.
+  const rest=new Set<number>();
+  let restStart:number|null=null;
+  const finishRest=(end:number)=>{
+   if(restStart===null)return;
+   if(g[end].t-g[restStart].t>=5000){
+    // Evaluate local height stability rather than requiring a full lunch
+    // break to have no GNSS drift. Sliding windows stay inside the low-speed block.
+    let lo=restStart,hi=restStart;
+    for(let i=restStart;i<end;i++){
+     const mid=(g[i].t+g[i+1].t)/2;
+     while(lo<i&&g[lo].t<mid-8000)lo++;
+     while(hi<end&&g[hi+1].t<=mid+8000)hi++;
+     if(g[hi].t-g[lo].t<5000)continue;
+     const vals=g.slice(lo,hi+1).map(x=>x.altitude).filter((x):x is number=>x!==null);
+     if(vals.length<3||vals.length<(hi-lo+1)*.7)continue;
+     const edge=Math.min(3,Math.floor(vals.length/2));
+     const median=(values:number[])=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
+     if(Math.abs(median(vals.slice(-edge))-median(vals.slice(0,edge)))<=4&&vals.every(x=>Math.abs(x-vals[0])<=15))rest.add(i);
+    }
+   }
+   restStart=null;
+  };
+  for(let i=0;i<g.length;i++){
+   const v=g[i].speed;
+   if(v!==null&&v>=0&&v<=.5){if(restStart===null)restStart=i;}
+   else if(restStart!==null)finishRest(i-1);
+  }
+  if(restStart!==null)finishRest(g.length-1);
+  let left=0,right=0;
+  for(let i=0;i<g.length-1;i++){
+   const p=g[i],q=g[i+1],dt=q.t-p.t,mid=(p.t+q.t)/2;
+   if(dt<=0||dt>MAX_GAP||p.speed===null||q.speed===null)continue;
+   // Estimate local vertical trend over ±12 s, using small endpoint medians
+   // to resist individual GPS altitude spikes. No windows cross a gap.
+   while(left<i&&g[left].t<mid-12000)left++;
+   while(right+1<g.length&&g[right+1].t<=mid+12000)right++;
+   const valid=g.slice(left,right+1).filter(x=>x.altitude!==null);
+   let rise=false,fall=false;
+   if(valid.length>=5){
+    const first=valid[0],last=valid.at(-1)!,span=last.t-first.t;
+    const median=(values:number[])=>{const s=[...values].sort((a,b)=>a-b);return s[Math.floor(s.length/2)];};
+    const edge=Math.min(3,Math.floor(valid.length/2));
+    const delta=median(valid.slice(-edge).map(x=>x.altitude!))-median(valid.slice(0,edge).map(x=>x.altitude!));
+    if(span>=15000){rise=delta>=20&&delta/(span/1000)>=.65;fall=delta<=-20&&-delta/(span/1000)>=.65;}
+   }
+   while(runIndex<runs.length&&runs[runIndex].endMs<=mid)runIndex++;
+   const run=runs[runIndex],inRun=!!run&&run.startMs<=mid&&run.endMs>=mid;
+   const v=(p.speed+q.speed)/2;
+   if(rest.has(i))a.stillMs+=dt;
+   else if(p.altitude!==null&&q.altitude!==null&&rise&&v>=.8&&v<=12)a.liftMs+=dt;
+   else if(v>=2.5&&(inRun||(p.altitude!==null&&q.altitude!==null&&fall)))a.skiMs+=dt;
+  }
+ }
+ a.unknownMs=Math.max(0,total-a.skiMs-a.liftMs-a.stillMs);
+ return a;
+}
