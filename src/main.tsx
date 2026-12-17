@@ -7,6 +7,8 @@ import {recoverable} from './sensors/recovery.ts';
 import {saveDownload} from './storage/export.ts';
 import type {Session,SensorStatus} from './sensors/types.ts';
 import {SessionAnalysis,LatestSessionSummary} from './components/SessionAnalysis.tsx';
+import {HoldButton} from './components/HoldButton.tsx';
+import {POCKET_UNLOCK_MS,POCKET_CONFIRM_MS,POCKET_CONFIRM_WINDOW_MS,POCKET_RELOCK_MS} from './interaction/holdGesture.ts';
 import {Trace} from './components/Trace.tsx';
 import {useTheme} from './theme/useTheme.ts';
 import {parseTheme} from './theme/preferences.ts';
@@ -29,7 +31,15 @@ function App(){
  const refresh=async()=>{try{setHistory(await sessions());setLoaded(true)}catch(e){setError('Sessies lezen mislukt: '+String(e));}};
  useEffect(()=>{void refresh()},[]);
  useEffect(()=>{if(!active){setShield(false);setArmed(false)}},[active]);
- useEffect(()=>{if(!armed)return;const timeout=window.setTimeout(()=>setArmed(false),6000);return()=>window.clearTimeout(timeout)},[armed]);
+ useEffect(()=>{if(!armed)return;const timeout=window.setTimeout(()=>setArmed(false),POCKET_CONFIRM_WINDOW_MS);return()=>window.clearTimeout(timeout)},[armed]);
+ useEffect(()=>{if(!active||!s.session?.pocket)return;
+  const relock=()=>{setArmed(false);setShield(true);};
+  const onVisibility=()=>{if(document.hidden)relock();};
+  document.addEventListener('visibilitychange',onVisibility);window.addEventListener('pagehide',relock);
+  const timeout=shield?undefined:window.setTimeout(relock,POCKET_RELOCK_MS);
+  return()=>{document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',relock);if(timeout!==undefined)window.clearTimeout(timeout);};
+ },[active,s.session?.pocket,shield]);
+ useEffect(()=>{if(!shield||!active)return;const previous=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=previous};},[shield,active]);
  const perform=async(fn:()=>Promise<unknown>|undefined)=>{setBusy(true);setError('');try{await fn();await refresh()}catch(e){setError(String(e))}finally{setBusy(false);}};
  const exportSession=(item:Session,format:'csv'|'json')=>perform(async()=>{if(item.id===s.session?.id)await recorder.flush();saveDownload(item,await samplesFor(item.id),format);});
  const openSession=(item:Session)=>{if(item.id===s.session?.id&&inSession)return;if(item.id===s.session?.id&&s.pending>0){void perform(async()=>{await recorder.flush();setSelected(item);setPage('history');window.scrollTo(0,0)});return;}setSelected(item);setPage('history');window.scrollTo(0,0)};
@@ -47,6 +57,7 @@ function App(){
  const finished=history.filter(item=>item.status==='stopped');const latest=finished[0];
  const remove=(item:Session)=>{if(window.confirm('Deze lokaal opgeslagen meetsessie definitief verwijderen?'))void perform(()=>removeSession(item.id));};
  return <main className="shell">
+  <div inert={!!(shield&&active)}>
   <header><div className="brand"><div className="brand-mark" aria-hidden="true"/><div><h1>ALPINE<span>LAB</span></h1><p>{page==='tracker'?'Pocket Mode':page==='live'?'Sensor Lab':'Ski performance'}</p></div></div><div className="header-actions"><div className={'state '+(active?'on':'')}><i/>{active?'Opname':paused?'Gepauzeerd':'Gereed'}</div><label className="theme-control"><span>Thema</span><select aria-label="Thema" value={theme.preference} onChange={e=>theme.choose(parseTheme(e.target.value))}><option value="dark">Donker</option><option value="light">Licht</option><option value="system">Systeem</option></select></label></div></header>
   <nav className="bottom-nav" aria-label="Navigatie">{([['home','Home','⌂'],['history','Analyse','▥'],['tracker','Opnemen','◉'],['routes','Routes','↗'],['live','Lab','⌁']] as const).map(([key,label,icon])=><button key={key} className={(page===key?'chosen ':'')+(key==='tracker'?'record-nav':'')} aria-current={page===key?'page':undefined} onClick={()=>key==='tracker'?startPocket():navigate(key)} disabled={key==='tracker'&&(!loaded||busy)} aria-label={key==='tracker'?'Opnemen: beweging en GPS':undefined}><span className="nav-icon" aria-hidden="true">{icon}</span>{label}</button>)}</nav>
   {(error||s.error)&&<div className="notice err" role="alert">{error||s.error}{s.pending>0&&<button onClick={()=>void perform(()=>recorder.flush())}>Opslag opnieuw proberen</button>}</div>}
@@ -55,7 +66,7 @@ function App(){
    <section className="panel intro"><div><h2>{pocket?'Ski-tracker':'Sensor Lab'}</h2><p>Lokale meting · geen cloudopslag</p></div><span className="timer">{time(s.elapsedMs)}</span>
     <div className="pocket-info">{pocket&&<><strong>Rechterbroekzak</strong><p>Rechtop · scherm naar je been · bovenkant omhoog</p></>}</div>
     <div className="switches" style={pocket?{display:"none"}:undefined}><label><input type="checkbox" checked={inSession?!!s.session?.motionEnabled:motion} disabled={pocket||!!inSession||busy} onChange={e=>setMotion(e.target.checked)}/>Beweging & oriëntatie</label><label><input type="checkbox" checked={inSession?!!s.session?.gpsEnabled:gps} disabled={!!inSession||busy} onChange={e=>setGps(e.target.checked)}/>GPS</label></div>
-    <div className="actions">{active?<><button className="primary" disabled={busy} onClick={()=>void perform(()=>recorder.pause())}>Pauze</button><button disabled={busy} onClick={()=>void perform(()=>recorder.stop())}>Stop & opslaan</button></>:paused?<><button className="primary" disabled={busy} onClick={()=>{if(s.session?.pocket)setShield(true);void perform(()=>recorder.resume())}}>Hervatten</button><button disabled={busy} onClick={()=>void perform(()=>recorder.stop())}>Stop & opslaan</button></>:<button className="primary full" disabled={busy||!loaded||!!interrupted||(!pocket&&!motion&&!gps)} onClick={()=>pocket?startPocket():void perform(()=>recorder.start(motion,gps,false))}>{busy?'Even wachten…':pocket?'Start opname · GPS + beweging':'Start meting'}</button>}</div>
+    <div className="actions">{active?<><button className="primary" disabled={busy} onClick={()=>{if(!s.session?.pocket||window.confirm('Opname pauzeren?'))void perform(()=>recorder.pause())}}>Pauze</button><button disabled={busy} onClick={()=>{if(!s.session?.pocket||window.confirm('Opname beëindigen en opslaan?'))void perform(()=>recorder.stop())}}>Stop & opslaan</button></>:paused?<><button className="primary" disabled={busy} onClick={()=>{if(s.session?.pocket)setShield(true);void perform(()=>recorder.resume())}}>Hervatten</button><button disabled={busy} onClick={()=>{if(!s.session?.pocket||window.confirm('Opname beëindigen en opslaan?'))void perform(()=>recorder.stop())}}>Stop & opslaan</button></>:<button className="primary full" disabled={busy||!loaded||!!interrupted||(!pocket&&!motion&&!gps)} onClick={()=>pocket?startPocket():void perform(()=>recorder.start(motion,gps,false))}>{busy?'Even wachten…':pocket?'Start opname · GPS + beweging':'Start meting'}</button>}</div>
     {s.session?.pocket&&inSession&&<div className="calibration"><strong>{phaseText}</strong>{(s.pocketPhase==='placement'||s.pocketPhase==='calibration')&&<span className="countdown">{s.phaseRemaining} s</span>}{s.session.calibration?.state==='failed'&&s.pocketPhase==='failed'&&<p>{s.session.calibration.reason}</p>}{active&&(s.pocketPhase==='failed'||s.pocketPhase==='tracking')&&<button onClick={()=>{recorder.retryCalibration();setArmed(false);setShield(true)}}>Opnieuw kalibreren</button>}{active&&<button onClick={()=>{setArmed(false);setShield(true)}}>Bediening afschermen</button>}{s.pocketPhase==='tracking'&&<p>Automatische rustreferenties: {s.dynamicCalibrationCount}</p>}<p>{wakeText}</p></div>}
     <p className="hint">{pocket?'Pocket Mode houdt het scherm zo mogelijk actief; vergrendel de iPhone niet. Beweging en GPS worden lokaal opgenomen.':'Vergrendeling of wisselen van app kan de browseropname onderbreken.'}</p>{s.recovered&&inSession&&<p className="hint">Live waarden sinds hervatten; de sessieanalyse bevat alle bewaarde meetpunten.</p>}
    </section>
@@ -74,6 +85,7 @@ function App(){
    {history.map(item=><article className="history" key={item.id}><div><h3>{new Date(item.startedAt).toLocaleString('nl-NL')}</h3><p>{item.id===s.session?.id&&inSession?'Actieve sessie':item.status==='stopped'?'Afgerond':'Niet afgerond / onderbroken'} · {item.motionEnabled?'Motion ':''}{item.gpsEnabled?'GPS':''}</p></div><div className="actions"><button className="primary" disabled={busy||(item.id===s.session?.id&&!!inSession)} onClick={()=>openSession(item)}>Analyse</button><button disabled={busy} onClick={()=>void exportSession(item,'csv')}>CSV</button><button disabled={busy} onClick={()=>void exportSession(item,'json')}>JSON</button><button className="danger" disabled={busy||(item.id===s.session?.id&&!!inSession)} onClick={()=>remove(item)}>Verwijder</button></div></article>)}
   </section>}
   <footer>Alpine Lab · Alpine Performance · Alleen lokale opslag · Voeg toe aan beginscherm via Safari</footer>
+  </div>
   {shield&&active&&<div className={'shield pocket-shield '+(s.pocketPhase==='tracking'&&!armed?'shield-quiet':'')} role="dialog" aria-modal="true" aria-label="Afgeschermde opname"><div className="shield-content">
    <div className="pocket-record-state"><i/>{busy?'Opname starten…':'Opname actief'}</div>
    {s.pocketPhase==='tracking'?<><h2>Je kunt gaan skiën</h2><div className="shield-time">{time(s.elapsedMs)}</div><p>Automatische kalibratie en lokale opslag actief.</p></>:<>
@@ -84,7 +96,7 @@ function App(){
    </>}
    {(s.error||s.statuses.motion==='denied'||s.statuses.motion==='unavailable'||s.statuses.gps==='denied')&&<p className="pocket-alert" role="alert">{s.error||'Sensor niet beschikbaar of toestemming geweigerd. Controleer de opname.'}</p>}
    <p className={s.wake==='active'?'wake-ok':'pocket-alert'}>{wakeText}. Niet vergrendelen.</p>
-   <button className="shield-unlock" onClick={()=>setArmed(!armed)}>{armed?'Annuleer':'Bediening ontgrendelen'}</button>{armed&&<button className="primary" onClick={()=>{setShield(false);setArmed(false)}}>Bevestig ontgrendelen</button>}
+   {!armed?<><p>Zakbeveiliging actief</p><HoldButton key="unlock" duration={POCKET_UNLOCK_MS} className="shield-unlock" onComplete={()=>setArmed(true)}>Houd 2 sec vast en laat los</HoldButton></>:<><p>Bevestig binnen 6 seconden</p><button className="shield-unlock" onClick={()=>setArmed(false)}>Annuleer</button><HoldButton key="confirm" duration={POCKET_CONFIRM_MS} className="primary" onComplete={()=>{setShield(false);setArmed(false)}}>Houd 1 sec vast en laat los</HoldButton></>}
   </div></div>}
  </main>
 }

@@ -78,3 +78,11 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .pocket-shield .shield-unlock{background:#101510;color:#b1bfaa;border-color:#263026;margin-top:22px}
 .pocket-shield .pocket-alert,.pocket-shield.shield-quiet .pocket-alert{color:#ffc185}
 .recovery-card{display:grid;gap:10px;border-color:var(--accent)}
+/* Pocket shield only accepts stationary long presses followed by release. */
+.pocket-shield{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.hold-button{position:relative;overflow:hidden;isolation:isolate;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.hold-button span{position:relative;z-index:1}
+.hold-button::before{content:"";position:absolute;inset:0;background:#cafa4536;transform:scaleX(0);transform-origin:left;pointer-events:none}
+.hold-button.holding::before{animation:pocket-hold var(--hold-duration) linear forwards}
+@keyframes pocket-hold{to{transform:scaleX(1)}}
+.hold-button.primary::before{background:#0003}
