@@ -102,3 +102,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .adventure-legend i,.adventure-unknown i{display:inline-block;width:8px;height:8px;flex-shrink:0;border-radius:50%}
 .adventure-unknown{display:flex;align-items:center;gap:5px;margin-top:10px}
 .adventure-note{margin-top:7px}
+/* Shared SVG navigation family: consistent size and stroke in both themes. */
+.bottom-nav .nav-icon{display:block;width:26px;height:26px;flex-shrink:0;overflow:visible}
+.bottom-nav .record-nav .nav-icon{width:29px;height:29px}
+.bottom-nav button{gap:5px}
