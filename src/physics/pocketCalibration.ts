@@ -6,7 +6,7 @@ export const POCKET_CALIBRATION={placementMs:10000,settleMs:1000,restMs:5000,tim
 export type PocketPhase='placement'|'waiting'|'calibration'|'tracking'|'failed';
 export type CalibrationProgress={phase:PocketPhase;remaining:number;reason:string|null;result?:Calibration;resetReason?:string};
 const len=(v:Vector)=>Math.hypot(v.x,v.y,v.z);
-function quiet(sample:Motion):{up:Vector|null;reason:string|null}{
+export function quiet(sample:Motion):{up:Vector|null;reason:string|null}{
  const l=sample.linear,r=sample.rotation;
  const component=motionComponents(sample.gravity,l);
  if(!component||l.x===null||l.y===null||l.z===null||r.alpha===null||r.beta===null||r.gamma===null||
@@ -15,7 +15,7 @@ function quiet(sample:Motion):{up:Vector|null;reason:string|null}{
  if(Math.hypot(l.x,l.y,l.z)>POCKET_CALIBRATION.maxLinear||Math.hypot(r.alpha,r.beta,r.gamma)>POCKET_CALIBRATION.maxGyro||Math.abs(sample.gLoad-1)>.15)return {up:null,reason:'Beweging gedetecteerd. Blijf even stilstaan.'};
  return {up:component.up,reason:null};
 }
-function angle(a:Vector,b:Vector):number{
+export function angle(a:Vector,b:Vector):number{
  return Math.acos(Math.min(1,Math.max(-1,(a.x*b.x+a.y*b.y+a.z*b.z)/(len(a)*len(b)))))*180/Math.PI;
 }
 

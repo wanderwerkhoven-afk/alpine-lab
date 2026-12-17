@@ -1,3 +1,4 @@
+import {DYNAMIC_MARKER,readReference,type RestReference} from '../physics/dynamicCalibration.ts';
 import {RunDetector,type RunAnalysis} from './runs.ts';
 import {VelocityEngine,type SpeedSource} from '../physics/velocity.ts';
 import {detectGpsTurns} from './turns.ts';
@@ -6,9 +7,9 @@ import {segmentDistance,finite} from '../physics/metrics.ts';
 import {gpsQuality} from '../physics/pocket.ts';
 export type PlotPoint={t:number;y:number;breakBefore?:boolean};
 export type RoutePoint={lat:number;lon:number;breakBefore?:boolean};
-export type Analysis={count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>};
+export type Analysis={restReferences:RestReference[];count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>};
 export function analyzeSession(session:Session,samples:Sample[]):Analysis{
- const a:Analysis={count:samples.length,motionCount:0,gpsAccepted:0,gpsRejected:0,distanceM:null,descentM:null,speedMax:null,gMax:null,elapsedMs:0,pausedMs:null,speed:[],distanceTrend:[],descentEvents:[],speedSources:{system:0,position:0},altitude:[],load:[],route:[],runAnalysis:{runs:[],count:null,incomplete:false},turnAnalysis:{turns:[],comparisons:0}};
+ const a:Analysis={restReferences:[],count:samples.length,motionCount:0,gpsAccepted:0,gpsRejected:0,distanceM:null,descentM:null,speedMax:null,gMax:null,elapsedMs:0,pausedMs:null,speed:[],distanceTrend:[],descentEvents:[],speedSources:{system:0,position:0},altitude:[],load:[],route:[],runAnalysis:{runs:[],count:null,incomplete:false},turnAnalysis:{turns:[],comparisons:0}};
  const velocity=new VelocityEngine();
  const runs=new RunDetector();
  const turnFixes:(Position|null)[]=[];
@@ -18,6 +19,7 @@ export function analyzeSession(session:Session,samples:Sample[]):Analysis{
   if(!Number.isFinite(sample.elapsedMs)||sample.elapsedMs<0)continue;
   const t=sample.elapsedMs;a.elapsedMs=Math.max(a.elapsedMs,t);
   if(sample.kind==='marker'){
+   if(sample.label.startsWith(DYNAMIC_MARKER)){const ref=readReference(sample.label);if(ref)a.restReferences.push(ref);}
    if(sample.label==='calibration_complete')pocketValid=true;
    if(sample.label.startsWith('pocket_placement_start:')||['calibration_failed','calibration_interrupted','calibration_unavailable','pause','page_hidden'].includes(sample.label))pocketValid=false;
    if(sample.label==='stop'&&session.status==='stopped')runs.finish(t);
