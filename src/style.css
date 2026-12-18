@@ -121,3 +121,5 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .chart-inspector-mini{margin-top:auto;position:relative}
 .chart-inspector-mini .chart-readout{display:none}
 .chart-inspector-mini .chart-readout-active{display:flex;position:absolute;bottom:40px;left:0;right:0;min-height:0;padding:7px;background:var(--panel);border:1px solid var(--line);border-radius:8px;z-index:3;box-shadow:0 3px 12px #0003;pointer-events:none}
+.export-panel{display:grid;gap:12px}
+.export-panel .export-file{margin:0;display:grid;gap:8px;overflow-wrap:anywhere}

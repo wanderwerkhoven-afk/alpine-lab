@@ -50,3 +50,19 @@ export async function closeInterrupted(s:Session){
  const last=await lastSampleFor(s.id);
  await saveSession({...s,status:'interrupted',endedAt:last?.timestampMs??s.startedAt});
 }
+
+// Read only bounded batches from the existing store, without a schema migration.
+export async function sampleBounds(id:string):Promise<{first:number;last:number;count:number}|null>{
+ const d=await db();
+ return new Promise((resolve,reject)=>{
+  const t=d.transaction('samples','readonly'),index=t.objectStore('samples').index('sessionId'),range=IDBKeyRange.only(id);
+  const a=index.openKeyCursor(range),b=index.openKeyCursor(range,'prev'),n=index.count(range);
+  t.oncomplete=()=>resolve(a.result&&b.result?{first:Number(a.result.primaryKey),last:Number(b.result.primaryKey),count:n.result}:null);
+  t.onerror=()=>reject(t.error);t.onabort=()=>reject(t.error);
+ });
+}
+export async function sampleBatch(id:string,from:number,last:number,limit:number):Promise<{rows:Sample[];next:number}>{
+ if(from>last)return {rows:[],next:last+1};
+ const values=await query<(Sample&{rowId:number})[]>('samples',o=>o.getAll(IDBKeyRange.bound(from,last),limit));
+ return {rows:values.filter(s=>s.sessionId===id),next:values.length?values.at(-1)!.rowId+1:last+1};
+}
