@@ -135,3 +135,16 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .run-list-button{display:grid;gap:4px;width:100%;text-align:left;background:transparent;border-color:transparent;padding:8px 4px}
 .run-list-button span{font-size:12px;color:var(--muted);font-weight:500}
 .run-list-button.chosen{background:var(--active-surface);border-color:var(--active-border)}
+.turn-select{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:12px;margin:12px 0}
+.turn-select select{background:var(--button);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;min-height:44px;max-width:65%;font:inherit}
+.turn-balance{display:flex;overflow:hidden;height:9px;border-radius:20px;margin:10px 0}
+.turn-balance i:first-child{background:var(--chart-secondary)}.turn-balance i:last-child{background:var(--chart-primary)}
+.turn-filters{display:flex;gap:6px;margin:12px 0}
+.turn-filters button{flex:1;padding:8px 4px;min-width:0}
+.turn-filters button.chosen,.turn-row.chosen{border-color:var(--active-border);background:var(--active-surface);color:var(--accent)}
+.turn-detail{margin:12px 0;border-color:var(--active-border)}
+.turn-detail .metrics{margin-top:12px}.turn-rows{display:grid;gap:5px}
+.turn-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto;align-items:center;gap:9px;text-align:left;padding:9px;background:transparent;border-color:var(--line)}
+.turn-row small{display:block;color:var(--muted);font-weight:500;margin-top:3px}
+.turn-direction{font-size:24px;text-align:center;color:var(--chart-secondary)}.turn-direction.right{color:var(--chart-primary)}
+.turn-pages{margin:12px 0 0}.turn-pages button{padding:9px}

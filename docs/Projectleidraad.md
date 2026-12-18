@@ -45,3 +45,10 @@ Een HTTPS-prototype waarmee de gebruiker tijdens een actieve meetsessie op de iP
 
 ## Voorlopige technologiesuggesties
 TypeScript/JavaScript, browser DeviceMotion/DeviceOrientation/Geolocation, IndexedDB, Service Worker en Web App Manifest. Python (NumPy, Pandas, SciPy, scikit-learn) voor offline analyses en modelontwikkeling. De precieze frontend-stack wordt later gekozen.
+
+## Experimentele IMU-bochtdetectie (v0.2)
+- Gebruik de gekalibreerde beweging van de telefoon alleen binnen GPS-gedetecteerde afdalingen. Projecteer rotatiesnelheid op de richting van de OS-zwaartekrachtvector (beta/X, gamma/Y, alpha/Z) en trek de laatst bevestigde rustbias af. Middel tot tijdvakken van 50 ms; filter op werkelijke tijd.
+- Hysterese, minimale duur/hoekverandering, telefoonpositie, rotatiesnelheid en acceleratie reduceren onbruikbare kandidaten. Bij bekende lage snelheid wordt geen bocht gedetecteerd. Zonder snelheid zijn kandidaten afzonderlijk aangeduid als lagere zekerheid.
+- Controleer voor links/rechts het teken van de projectie met betrouwbare GPS-koersveranderingen en een beperkte vertraging. Zonder voldoende correlatie blijft het teken voorlopig. GPS wordt niet gebruikt om de individuele IMU-bochtsegmenten te bepalen.
+- Horizontale radius is de verhouding tussen de tijdens het bochtinterval gemeten snelheidsintegraal en de geïntegreerde absolute geprojecteerde rotatie, uitsluitend waar beide bruikbaar zijn. Toon een ontbrekende radius als onbekend; eis voldoende dekking en een plausibele horizontale acceleratie. Geen visuele interpolatie over ontbrekende snelheid voor statistieken.
+- Dit blijft een telefoonrotatiemodel. Telefoonhantering, ski-/lichaamsrotatieverschillen en onbekende referentielabels beperken zowel tellingen als radii. Asymmetrie is geen techniekbeoordeling. Valideer afzonderlijk met gelabelde links- en rechtsbochten op sneeuw.
