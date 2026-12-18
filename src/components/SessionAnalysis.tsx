@@ -104,7 +104,7 @@ function RunHistogram({runs,selected,onSelect}:{runs:SkiRun[];selected:number|nu
  const max=Math.max(1,...runs.map(r=>r.dropM));
  if(!runs.length)return <div className="kpi-trend kpi-trend-empty"><span>Geen afdalingen</span></div>;
  return <div className="run-histogram" role="group" aria-label="Afdalingen, balkhoogte is hoogteverlies">
- {runs.map((r,i)=><button type="button" key={r.startMs} className={selected===i?'chosen':''} aria-pressed={selected===i} aria-label={'Bekijk afdaling '+(i+1)+', '+f(r.dropM,0)+' meter daling'} onClick={()=>onSelect(i)}><i aria-hidden="true" style={{height:Math.max(4,r.dropM/max*28)+'px'}}/><small>{i+1}</small></button>)}</div>;
+ {runs.map((r,i)=><button type="button" key={r.startMs} className={selected===i?'chosen':''} aria-pressed={selected===i} aria-label={'Bekijk afdaling '+(i+1)+', '+f(r.dropM,0)+' meter daling'+(r.endReason==='preview'?', voorlopig':'')} onClick={()=>onSelect(i)}><i aria-hidden="true" style={{height:Math.max(4,r.dropM/max*28)+'px'}}/><small>{i+1}{r.endReason==='preview'?'*':''}</small></button>)}</div>;
 }
 function RunDetail({a,session,index,close}:{a:Analysis;session:Session;index:number;close?:()=>void}){
  const r=a.runAnalysis.runs[index];
@@ -117,7 +117,7 @@ function RunDetail({a,session,index,close}:{a:Analysis;session:Session;index:num
   <div className="metrics"><Tile name="Afstand · GPS" value={f(r.distanceM/1000,2)} unit="km"/><Tile name="Hoogteverlies" value={f(r.dropM,0)} unit="m"/><Tile name="Topsnelheid · 1 s" value={f(speed.top)} unit="km/h"/><Tile name="Gem. gemeten snelheid" value={f(speed.average)} unit="km/h"/></div>
   <Plot points={speed.values} unit="km/h" label={'Snelheidsprofiel afdaling '+(index+1)} smooth/>
   {a.imuTurns.available&&<p className="hint">IMU-bochtschattingen: {a.imuTurns.turns.filter(t=>t.runIndex===index&&t.direction==='left').length} links · {a.imuTurns.turns.filter(t=>t.runIndex===index&&t.direction==='right').length} rechts.</p>}
-  <p className="hint">Snelheidsdekking: {coverage}% van de totale duur. Gemiddelde over geldige meetintervallen, inclusief gemeten stilstand; geen aanvulling over meetgaten. {r.endReason==='ascent'?'Gevolgd door liftachtige stijging.':'Laatste afdaling vóór het stoppen.'}</p>
+  <p className="hint">Snelheidsdekking: {coverage}% van de totale duur. Gemiddelde over geldige meetintervallen, inclusief gemeten stilstand; geen aanvulling over meetgaten. {r.endReason==='ascent'?'Gevolgd door liftachtige stijging.':r.endReason==='preview'?'Voorlopige afdaling tot deze pauze; kan veranderen na hervatten.':'Laatste afdaling vóór het stoppen.'}</p>
  </section>;
 }
 function SummaryTiles({a,compact=false,selected,onSelect}:{a:Analysis;compact?:boolean;selected:number|null;onSelect:(i:number)=>void}){
@@ -138,7 +138,7 @@ export function LatestSessionSummary({session}:{session:Session}){
 function RunsAnalysis({a,session,index,onSelect}:{a:Analysis;session:Session;index:number|null;onSelect:(i:number)=>void}){
  const analysis=a.runAnalysis;
  return <><section className="panel"><div className="section-title"><h2>Afdalingen · schatting</h2><span className="muted">{f(analysis.count,0)} gedetecteerd</span></div>
- {analysis.count===null?<p>Onvoldoende betrouwbare hoogte- en GPS-metingen om afdalingen te herkennen.</p>:analysis.runs.length===0?<p>Geen afdalingen die aan de detectiecriteria voldoen.</p>:<><RunHistogram runs={analysis.runs} selected={index} onSelect={onSelect}/><ol className="run-list">{analysis.runs.map((r,i)=><li key={r.startMs}><button className={'run-list-button'+(index===i?' chosen':'')} onClick={()=>onSelect(i)} aria-pressed={index===i}><strong>Afdaling {i+1}</strong><span>{f(r.distanceM/1000,2)} km · {f(r.dropM,0)} m omlaag · {duration(r.endMs-r.startMs)}</span></button></li>)}</ol></>}
+ {analysis.count===null?<p>Onvoldoende betrouwbare hoogte- en GPS-metingen om afdalingen te herkennen.</p>:analysis.runs.length===0?<p>Geen afdalingen die aan de detectiecriteria voldoen.</p>:<><RunHistogram runs={analysis.runs} selected={index} onSelect={onSelect}/><ol className="run-list">{analysis.runs.map((r,i)=><li key={r.startMs}><button className={'run-list-button'+(index===i?' chosen':'')} onClick={()=>onSelect(i)} aria-pressed={index===i}><strong>Afdaling {i+1}{r.endReason==='preview'?' · voorlopig':''}</strong><span>{f(r.distanceM/1000,2)} km · {f(r.dropM,0)} m omlaag · {duration(r.endMs-r.startMs)}</span></button></li>)}</ol></>}
  {analysis.incomplete&&<p className="hint">Meetonderbrekingen kunnen afdalingen hebben gemist. Een korte GPS-onderbreking of handmatige pauze bij het dal kan alleen worden overbrugd als de volgende metingen bij dezelfde hoogte aansluiten en er een liftachtige stijging volgt. Er wordt geen afstand bij verzonnen.</p>}
  <p className="hint">Een afdaling is een netto daling van minstens 40 m, 150 m gemeten afstand, 30 s duur en 100 m bij minstens 3 m/s, afgesloten door een aanhoudende stijging of het beëindigen van de opname. Korte stops splitsen de afdaling niet.</p></section>{index!==null&&<RunDetail a={a} session={session} index={index}/>}</>;
 }
@@ -170,11 +170,12 @@ function TurnAnalysis({a,session}:{a:Analysis;session:Session}){
  {pages>1&&<div className="section-title turn-pages"><button disabled={page===0} onClick={()=>{setPage(p=>p-1);setSelected(null)}}>← Vorige</button><span className="muted">{page+1} / {pages}</span><button disabled={page>=pages-1} onClick={()=>{setPage(p=>p+1);setSelected(null)}}>Volgende →</button></div>}
  </section>}</>;
 }
-export function SessionAnalysis({session,close}:{session:Session;close:()=>void}){
+export function SessionAnalysis({session,close,resume,busy=false}:{session:Session;close:()=>void;resume?:()=>void;busy?:boolean}){
  const [analysis,setAnalysis]=useState<Analysis|null>(null),[error,setError]=useState(''),[tab,setTab]=useState<'overview'|'runs'|'turns'|'jumps'>('overview'),[runIndex,setRunIndex]=useState<number|null>(null);
  useEffect(()=>{let mounted=true;setAnalysis(null);setError('');setTab('overview');setRunIndex(null);void samplesForAnalysis(session.id).then(({rows,count})=>{if(mounted)setAnalysis(analyzeSession(session,rows,count))}).catch(e=>{if(mounted)setError(String(e))});return()=>{mounted=false}},[session.id]);
- const a=analysis;
- return <section className="session-analysis"><button className="text-button" onClick={close}>← Alle sessies</button><h2 className="page-title">Sessieanalyse</h2><p>{new Date(session.startedAt).toLocaleString('nl-NL')} · {session.status==='stopped'?'Afgerond':'Onderbroken / niet afgerond'} · lokaal</p>
+ const a=analysis,preview=session.status==='paused';
+ return <section className="session-analysis"><button className="text-button" onClick={close}>{preview?'← Terug naar pauze':'← Alle sessies'}</button><h2 className="page-title">{preview?'Tussenstand':'Sessieanalyse'}</h2><p>{new Date(session.startedAt).toLocaleString('nl-NL')} · {preview?'Gepauzeerd':session.status==='stopped'?'Afgerond':'Onderbroken / niet afgerond'} · lokaal</p>
+ {preview&&<section className="panel preview-banner"><div className="section-title"><h2>Opname gepauzeerd</h2><span className="pill">Tussenstand</span></div><p>{a?'Meetgegevens tot '+new Date(session.startedAt+a.elapsedMs).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'})+'. ':'De opgeslagen meetgegevens worden gelezen. '}De lopende pauze telt nog niet mee in deze tussenstand. De laatste afdaling kan voorlopig zijn (*).</p>{resume&&<button className="primary full" disabled={busy} onClick={resume}>Hervat opname</button>}</section>}
  {error&&<p role="alert" className="notice err">{error}</p>}{!a&&!error&&<p className="panel">Meetdata laden…</p>}{a&&<><section className="panel route-panel"><div className="section-title"><h2>GPS-route</h2><span className="muted">{a.gpsAccepted} geldige fixes</span></div><Route points={a.route}/><p className="hint">Routeprojectie zonder pistekaart; geen verbinding over meetgaten.</p></section>
  <div className="analysis-tabs" aria-label="Sessieanalyse">{([['overview','Overzicht'],['runs','Afdalingen'],['turns','Bochten'],['jumps','Sprongen']] as const).map(([k,label])=><button key={k} className={tab===k?'chosen':''} aria-pressed={tab===k} onClick={()=>setTab(k)}>{label}</button>)}</div>
  {tab==='overview'?<><SummaryTiles a={a} selected={runIndex} onSelect={setRunIndex}/>{runIndex!==null&&<RunDetail a={a} session={session} index={runIndex} close={()=>setRunIndex(null)}/>}

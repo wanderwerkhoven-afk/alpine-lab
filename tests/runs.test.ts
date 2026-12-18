@@ -61,3 +61,14 @@ test('pause and resume at same altitude with further descending does not split a
  const d=new RunDetector();feed(d,section(0,60,2200,-2,0,8));d.pause(61000);d.resume();feed(d,section(360,60,2080,-2,480,8));d.finish(420000);
  assert.equal(d.count,1);assert.ok(d.result().runs[0].dropM>200);
 });
+test('paused preview includes provisional descent without mutating detector',()=>{
+ const d=new RunDetector();feed(d,section(0,60,2200,-2,0,8));d.pause(61000);
+ const p=d.preview(300000);assert.equal(p.count,1);assert.equal(p.runs[0].endReason,'preview');assert.equal(d.count,0);
+ d.resume();feed(d,section(360,60,2080,-2,480,8));d.finish(420000);
+ assert.equal(d.count,1);assert.equal(d.result().runs[0].endReason,'session_end');
+});
+test('paused session analysis ends at recorded pause marker and includes provisional descent',()=>{
+ const session:Session={id:'test',startedAt:1000,endedAt:null,status:'paused',motionEnabled:true,gpsEnabled:true};
+ const rows:Sample[]=[...section(0,60,2200,-2,0,8),{kind:'marker',sessionId:'test',elapsedMs:61000,timestampMs:62000,label:'pause'}];
+ const a=analyzeSession(session,rows);assert.equal(a.elapsedMs,61000);assert.equal(a.runAnalysis.count,1);assert.equal(a.runAnalysis.runs[0].endReason,'preview');assert.equal(a.pausedMs,0);
+});

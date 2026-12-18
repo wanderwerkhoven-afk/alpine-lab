@@ -3,7 +3,7 @@ import {segmentDistance} from '../physics/metrics.ts';
 
 // Prototype thresholds, to be tuned against labelled on-snow recordings.
 export const RUN_LIMITS={minDistanceM:150,minDropM:40,minDurationMs:30000,minFastDistanceM:100,fastMps:3,liftRiseM:35,liftDurationMs:20000,maxGapMs:15000,bridgeGapMs:90000,bridgeHeightM:15} as const;
-export type SkiRun={startMs:number;endMs:number;distanceM:number;dropM:number;endReason:'ascent'|'session_end'};
+export type SkiRun={startMs:number;endMs:number;distanceM:number;dropM:number;endReason:'ascent'|'session_end'|'preview'};
 type Point={t:number;altitude:number;distance:number;fastDistance:number};
 export type RunAnalysis={runs:SkiRun[];count:number|null;incomplete:boolean};
 const good=(p:Position)=>p.quality==='accepted'&&Number.isFinite(p.elapsedMs)&&Number.isFinite(p.fixTimestampMs)&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180&&Number.isFinite(p.accuracyM)&&p.accuracyM>=0&&p.accuracyM<=30&&p.altitudeM!==null&&Number.isFinite(p.altitudeM)&&p.altitudeAccuracyM!==null&&Number.isFinite(p.altitudeAccuracyM)&&p.altitudeAccuracyM>=0&&p.altitudeAccuracyM<=15;
@@ -25,6 +25,13 @@ export class RunDetector{
  private pausedAt:number|null=null;
  private resumed=false;
  result():RunAnalysis{return {runs:[...this.runs],count:this.evaluable?this.runs.length:null,incomplete:this.incomplete};}
+ // Read-only snapshot for a pause: never adds a completed run to the recorder.
+ preview(t:number):RunAnalysis{
+  const result=this.result(),at=this.pausedAt??t;
+  const candidate=this.previous&&at-this.previous.elapsedMs<=RUN_LIMITS.maxGapMs?this.candidate():null;
+  if(candidate){result.runs.push({...candidate,endReason:'preview'});result.count=result.runs.length;}
+  return result;
+ }
  get count():number|null{return this.evaluable?this.runs.length:null;}
  private candidate():Omit<SkiRun,'endReason'>|null{
   if(!this.peak||!this.trough)return null;

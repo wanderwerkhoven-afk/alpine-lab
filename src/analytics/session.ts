@@ -77,8 +77,8 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
  if(pauseSeen)a.pausedMs=pausedTime;
  else if(sorted.some(s=>s.kind==='marker'&&s.label==='start'))a.pausedMs=0;
  a.speedMax=velocity.peakMps===null?null:velocity.peakMps*3.6;
- if(session.status==='stopped')runs.finish(a.elapsedMs);else runs.gap();
- a.runAnalysis=runs.result();
+ if(session.status==='paused')a.runAnalysis=runs.preview(a.elapsedMs);
+ else{if(session.status==='stopped')runs.finish(a.elapsedMs);else runs.gap();a.runAnalysis=runs.result();}
  a.activity=activityDuration(activityFixes,a.elapsedMs,a.runAnalysis.runs);
  a.turnAnalysis=detectGpsTurns(turnFixes);
  const lastImu=binner.flush();if(lastImu)imuPoints.push(lastImu);
