@@ -2,6 +2,7 @@ import type {Position} from '../sensors/types.ts';
 import {haversine,finite} from './metrics.ts';
 
 export const SPEED_MAX_AGE_MS=5000;
+export const SPEED_POSITION_ACCURACY_M=15;
 const MAX_SPEED_MPS=60; // generous prototype sanity limit; not a certified physical bound
 export type SpeedSource='system'|'position';
 export type SpeedReading={mps:number;source:SpeedSource;fixTimestampMs:number;breakBefore:boolean};
@@ -28,6 +29,9 @@ export class VelocityEngine{
   if(!Number.isFinite(age)||age> SPEED_MAX_AGE_MS||age< -1000||p.quality==='stale'){
    this.reset();return {reading:null,ignored:false};
   }
+  // Conservative quality gate: position accuracy is not speed accuracy, but
+  // the real ski recording showed a sustained false speed during a poor fix.
+  if(p.quality!=='accepted'||!Number.isFinite(p.accuracyM)||p.accuracyM<0||p.accuracyM>SPEED_POSITION_ACCURACY_M){this.reset();return {reading:null,ignored:false};}
   if(this.lastFix!==null&&time-this.lastFix>SPEED_MAX_AGE_MS)this.reset();
   this.lastFix=time;
   let source:SpeedSource='system',raw=finite(p.speedMps);

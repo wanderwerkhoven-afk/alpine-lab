@@ -1,5 +1,6 @@
 import type {SkiRun} from './runs.ts';
 import type {Position} from '../sensors/types.ts';
+import {SPEED_POSITION_ACCURACY_M} from '../physics/velocity.ts';
 
 /** Estimates only, based on measured intervals; unobserved/unclassified time
  * remains separate from stationary time. Never use visual interpolation. */
@@ -7,7 +8,7 @@ export type ActivityFix={t:number;speed:number|null;altitude:number|null;breakBe
 export type ActivityDuration={skiMs:number;liftMs:number;stillMs:number;unknownMs:number};
 const MAX_GAP=5000;
 export function activityFix(p:Position,speed:number|null,breakBefore:boolean):ActivityFix{
- const measured=p.speedMps;
+ const measured=p.quality==='accepted'&&Number.isFinite(p.accuracyM)&&p.accuracyM>=0&&p.accuracyM<=SPEED_POSITION_ACCURACY_M?p.speedMps:null;
  const v=measured!==null&&Number.isFinite(measured)&&measured>=0&&measured<=60?measured:speed;
  const altitude=p.altitudeM!==null&&Number.isFinite(p.altitudeM)&&p.altitudeAccuracyM!==null&&Number.isFinite(p.altitudeAccuracyM)&&p.altitudeAccuracyM>=0&&p.altitudeAccuracyM<=15?p.altitudeM:null;
  return {t:p.elapsedMs,speed:v!==null&&Number.isFinite(v)&&v>=0&&v<=60?v:null,altitude,breakBefore};

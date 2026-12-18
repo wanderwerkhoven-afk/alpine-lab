@@ -6,9 +6,12 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {ChartInspector} from './ChartInspector.tsx';
 import {curveValue,nearestObservation} from '../visualization/chartSelection.ts';
 import {canvasColor,watchCanvasTheme} from '../theme/canvas.ts';
-import type {Sample,Session} from '../sensors/types.ts';
+import type {Session} from '../sensors/types.ts';
 import {analyzeSession,type Analysis,type PlotPoint,type RoutePoint} from '../analytics/session.ts';
-import {samplesFor} from '../storage/db.ts';
+import {samplesForAnalysis} from '../storage/db.ts';
+import {runSpeedDetails} from '../analytics/runDetails.ts';
+import type {SkiRun} from '../analytics/runs.ts';
+import {compactTrend} from '../visualization/kpiTrends.ts';
 const f=(n:number|null,d=1)=>n===null?'—':n.toLocaleString('nl-NL',{maximumFractionDigits:d,minimumFractionDigits:d});
 const duration=(ms:number)=>{let s=Math.floor(ms/1000);return Math.floor(s/3600)+'u '+Math.floor(s/60)%60+'m '+s%60+'s'};
 function Plot({points,unit,color='--chart-primary',label,smooth=false,curved=false}:{points:PlotPoint[];unit:string;color?:string;label:string;smooth?:boolean;curved?:boolean}){
@@ -16,6 +19,7 @@ function Plot({points,unit,color='--chart-primary',label,smooth=false,curved=fal
  const profile=useMemo(()=>smooth?speedProfile(points):null,[smooth,points]);
  const curves=useMemo(()=>curved?smoothCurve(points):[],[curved,points]);
  const shown=profile?.points??points;
+ const drawn=useMemo(()=>!smooth&&!curved&&points.length>6000?compactTrend(points,points.at(-1)?.t??1,1200):points,[points,smooth,curved]);
  const start=shown[0]?.t??0,end=shown.at(-1)?.t??0,span=Math.max(1,end-start);
  const {min,max}=useMemo(()=>{
   let min=points[0]?.y??0,max=min;for(const p of points){min=Math.min(min,p.y);max=Math.max(max,p.y)}
@@ -50,10 +54,10 @@ function Plot({points,unit,color='--chart-primary',label,smooth=false,curved=fal
    x.stroke();
   }
  }else{
-  x.beginPath();for(let i=0;i<points.length;i++){const p=points[i];if(i===0||p.breakBefore)x.moveTo(px(p.t),py(p.y));else x.lineTo(px(p.t),py(p.y));}x.stroke();
+  x.beginPath();for(let i=0;i<drawn.length;i++){const p=drawn[i];if(i===0||p.breakBefore)x.moveTo(px(p.t),py(p.y));else x.lineTo(px(p.t),py(p.y));}x.stroke();
   if(points.length===1){x.fillStyle=stroke;x.beginPath();x.arc(px(points[0].t),py(points[0].y),3,0,Math.PI*2);x.fill();}
  }
- x.textBaseline='alphabetic';x.fillStyle=canvasColor('--chart-text');x.fillText(unit,0,10);x.fillText(duration(start),left,h-7);x.textAlign='right';x.fillText(duration(end),right,h-7);};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,unit,color,smooth,curved,profile,curves,min,max,start,end,span]);
+ x.textBaseline='alphabetic';x.fillStyle=canvasColor('--chart-text');x.fillText(unit,0,10);x.fillText(duration(start),left,h-7);x.textAlign='right';x.fillText(duration(end),right,h-7);};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,drawn,unit,color,smooth,curved,profile,curves,min,max,start,end,span]);
  return <ChartInspector label={label} unit={unit} color={color} decimals={unit==='g'?2:1} start={start} end={start+span} insets={{left:48,right:12,top:25,bottom:28}} empty={!shown.length} resolve={(t,tolerance)=>{
   const at=Math.min(t,end);
   if(profile){const y=curveValue(profile.runs,at);return {t:at,value:y,vertical:y===null?undefined:(max-y)/(max-min),note:profile.gaps.some(g=>at>g.start&&at<g.end)?'Geïnterpoleerd · meetgat / bronwissel':'Vloeiende snelheidsschatting'};}
@@ -96,28 +100,46 @@ function AdventureDuration({a}:{a:Analysis}){
  </section>;
 }
 function Tile({name,value,unit,trend}:{name:string;value:string;unit?:string;trend?:ReactNode}){return <div className={'metric'+(trend?' metric-trend':'')}><span>{name}</span><div className="value">{value}<small>{unit}</small></div>{trend}</div>}
-function SummaryTiles({a,compact=false}:{a:Analysis;compact?:boolean}){
+function RunHistogram({runs,selected,onSelect}:{runs:SkiRun[];selected:number|null;onSelect:(i:number)=>void}){
+ const max=Math.max(1,...runs.map(r=>r.dropM));
+ if(!runs.length)return <div className="kpi-trend kpi-trend-empty"><span>Geen afdalingen</span></div>;
+ return <div className="run-histogram" role="group" aria-label="Afdalingen, balkhoogte is hoogteverlies">
+ {runs.map((r,i)=><button type="button" key={r.startMs} className={selected===i?'chosen':''} aria-pressed={selected===i} aria-label={'Bekijk afdaling '+(i+1)+', '+f(r.dropM,0)+' meter daling'} onClick={()=>onSelect(i)}><i aria-hidden="true" style={{height:Math.max(4,r.dropM/max*28)+'px'}}/><small>{i+1}</small></button>)}</div>;
+}
+function RunDetail({a,session,index,close}:{a:Analysis;session:Session;index:number;close?:()=>void}){
+ const r=a.runAnalysis.runs[index];
+ if(!r)return null;
+ const speed=runSpeedDetails(r,a.speed),clock=(t:number)=>new Date(session.startedAt+t).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'});
+ const coverage=Math.min(100,Math.round(speed.observedMs/Math.max(1,r.endMs-r.startMs)*100));
+ return <section className="panel run-detail" aria-label={'Details afdaling '+(index+1)}>
+  <div className="section-title"><h2>Afdaling {index+1}</h2>{close&&<button className="text-button" onClick={close}>Sluiten ×</button>}</div>
+  <p>{clock(r.startMs)} – {clock(r.endMs)} · {duration(r.endMs-r.startMs)} totale duur</p>
+  <div className="metrics"><Tile name="Afstand · GPS" value={f(r.distanceM/1000,2)} unit="km"/><Tile name="Hoogteverlies" value={f(r.dropM,0)} unit="m"/><Tile name="Topsnelheid · 1 s" value={f(speed.top)} unit="km/h"/><Tile name="Gem. gemeten snelheid" value={f(speed.average)} unit="km/h"/></div>
+  <Plot points={speed.values} unit="km/h" label={'Snelheidsprofiel afdaling '+(index+1)} smooth/>
+  <p className="hint">Snelheidsdekking: {coverage}% van de totale duur. Gemiddelde over geldige meetintervallen, inclusief gemeten stilstand; geen aanvulling over meetgaten. {r.endReason==='ascent'?'Gevolgd door liftachtige stijging.':'Laatste afdaling vóór het stoppen.'}</p>
+ </section>;
+}
+function SummaryTiles({a,compact=false,selected,onSelect}:{a:Analysis;compact?:boolean;selected:number|null;onSelect:(i:number)=>void}){
  return <div className={'metrics kpi-metrics'+(compact?' summary-metrics':'')}>
   <Tile name={compact?'Afstand · GPS':'Afstand · GPS-schatting'} value={f(a.distanceM===null?null:a.distanceM/1000,2)} unit="km" trend={<KpiTrend points={a.distanceTrend.map(p=>({...p,y:p.y/1000}))} unit="km" decimals={2} duration={a.elapsedMs} label="Cumulatieve GPS-afstand"/>}/>
-  <Tile name="Afdalingen · schatting" value={f(a.runAnalysis.count,0)} trend={<KpiTrend points={a.runAnalysis.runs.map(r=>({t:r.endMs,y:1}))} duration={a.elapsedMs} label="Aantal afdalingen per tijdvak" decimals={0} mode="sum" accent="secondary" emptyText={a.runAnalysis.count===null?"Onvoldoende data":"Geen afdalingen"}/>}/>
+  <Tile name="Afdalingen · schatting" value={f(a.runAnalysis.count,0)} trend={a.runAnalysis.count===null?<div className="kpi-trend kpi-trend-empty"><span>Onvoldoende data</span></div>:<RunHistogram runs={a.runAnalysis.runs} selected={selected} onSelect={onSelect}/>}/>
   <Tile name="Topsnelheid · 1 s" value={f(a.speedMax)} unit="km/h" trend={<KpiTrend points={a.speed} duration={a.elapsedMs} label="Horizontaal snelheidsprofiel" unit="km/h" accent="secondary" continuousSpeed/>}/>
   <Tile name={compact?'Piekbelasting':'Piekbelasting · ruw'} value={f(a.gMax,2)} unit="g" trend={<KpiTrend points={a.load} duration={a.elapsedMs} label="Maximale g-belasting per tijdvak" unit="g" decimals={2} mode="max"/>}/>
  </div>;
 }
 export function LatestSessionSummary({session}:{session:Session}){
- const [a,setA]=useState<Analysis|null>(null),[error,setError]=useState(false);
- useEffect(()=>{let mounted=true;setA(null);setError(false);void samplesFor(session.id).then(values=>{if(mounted)setA(analyzeSession(session,values))}).catch(()=>{if(mounted)setError(true)});return()=>{mounted=false}},[session.id]);
+ const [a,setA]=useState<Analysis|null>(null),[error,setError]=useState(false),[selected,setSelected]=useState<number|null>(null);
+ useEffect(()=>{let mounted=true;setA(null);setError(false);void samplesForAnalysis(session.id).then(({rows,count})=>{if(mounted)setA(analyzeSession(session,rows,count))}).catch(()=>{if(mounted)setError(true)});return()=>{mounted=false}},[session.id]);
  if(error)return <p role="alert">Meetgegevens konden niet worden gelezen.</p>;
  if(!a)return <p>Meetgegevens laden…</p>;
- return <><Route points={a.route}/><SummaryTiles a={a} compact/></>;
+ return <><Route points={a.route}/><SummaryTiles a={a} compact selected={selected} onSelect={setSelected}/>{selected!==null&&<RunDetail a={a} session={session} index={selected} close={()=>setSelected(null)}/>}</>;
 }
-function RunsAnalysis({analysis,references}:{analysis:Analysis['runAnalysis'];references:Analysis['restReferences']}){
- return <section className="panel"><div className="section-title"><h2>Afdalingen · schatting</h2><span className="muted">{f(analysis.count,0)} gedetecteerd</span></div>
- {analysis.count===null?<p>Onvoldoende betrouwbare hoogte- en GPS-metingen om afdalingen te herkennen.</p>:analysis.runs.length===0?<p>Geen afdalingen die aan de detectiecriteria voldoen.</p>:<ol className="run-list">{analysis.runs.map((r,i)=><li key={r.startMs}>
-  <strong>Afdaling {i+1}</strong><p>{f(r.distanceM/1000,2)} km · {f(r.dropM,0)} m omlaag · {duration(r.endMs-r.startMs)}</p><span className="muted">{references.filter(ref=>{const t=ref.windowStartMs!==undefined&&ref.windowEndMs!==undefined?(ref.windowStartMs+ref.windowEndMs)/2:ref.elapsedMs;return t>=r.startMs&&t<=r.endMs;}).length} rustreferenties · {r.endReason==='ascent'?'Gevolgd door liftachtige stijging':'Laatste afdaling · sessie beëindigd'}</span>
- </li>)}</ol>}
- {analysis.incomplete&&<p className="hint">Onderbrekingen kunnen afdalingen hebben gemist. Onbevestigde afdalingen bij meetgaten worden niet meegeteld.</p>}
- <p className="hint">Experimentele detectie: minimaal 150 m afgelegde afstand, 40 m netto daling, 30 s duur en minimaal 100 m met een snelheid van 3 m/s of hoger. Een stijging is een indicatie van een lift, geen bewezen liftdetectie.</p></section>;
+function RunsAnalysis({a,session,index,onSelect}:{a:Analysis;session:Session;index:number|null;onSelect:(i:number)=>void}){
+ const analysis=a.runAnalysis;
+ return <><section className="panel"><div className="section-title"><h2>Afdalingen · schatting</h2><span className="muted">{f(analysis.count,0)} gedetecteerd</span></div>
+ {analysis.count===null?<p>Onvoldoende betrouwbare hoogte- en GPS-metingen om afdalingen te herkennen.</p>:analysis.runs.length===0?<p>Geen afdalingen die aan de detectiecriteria voldoen.</p>:<><RunHistogram runs={analysis.runs} selected={index} onSelect={onSelect}/><ol className="run-list">{analysis.runs.map((r,i)=><li key={r.startMs}><button className={'run-list-button'+(index===i?' chosen':'')} onClick={()=>onSelect(i)} aria-pressed={index===i}><strong>Afdaling {i+1}</strong><span>{f(r.distanceM/1000,2)} km · {f(r.dropM,0)} m omlaag · {duration(r.endMs-r.startMs)}</span></button></li>)}</ol></>}
+ {analysis.incomplete&&<p className="hint">Meetonderbrekingen kunnen afdalingen hebben gemist. Een korte GPS-onderbreking of handmatige pauze bij het dal kan alleen worden overbrugd als de volgende metingen bij dezelfde hoogte aansluiten en er een liftachtige stijging volgt. Er wordt geen afstand bij verzonnen.</p>}
+ <p className="hint">Een afdaling is een netto daling van minstens 40 m, 150 m gemeten afstand, 30 s duur en 100 m bij minstens 3 m/s, afgesloten door een aanhoudende stijging of het beëindigen van de opname. Korte stops splitsen de afdaling niet.</p></section>{index!==null&&<RunDetail a={a} session={session} index={index}/>}</>;
 }
 function TurnAnalysis({analysis}:{analysis:Analysis['turnAnalysis']}){
  const {turns,comparisons}=analysis;
@@ -133,14 +155,14 @@ function TurnAnalysis({analysis}:{analysis:Analysis['turnAnalysis']}){
  </section>;
 }
 export function SessionAnalysis({session,close}:{session:Session;close:()=>void}){
- const [analysis,setAnalysis]=useState<Analysis|null>(null),[error,setError]=useState(''),[tab,setTab]=useState<'overview'|'runs'|'turns'|'jumps'>('overview');
- useEffect(()=>{let mounted=true;setAnalysis(null);setError('');setTab('overview');void samplesFor(session.id).then((samples:Sample[])=>{if(mounted)setAnalysis(analyzeSession(session,samples))}).catch(e=>{if(mounted)setError(String(e))});return()=>{mounted=false}},[session.id]);
+ const [analysis,setAnalysis]=useState<Analysis|null>(null),[error,setError]=useState(''),[tab,setTab]=useState<'overview'|'runs'|'turns'|'jumps'>('overview'),[runIndex,setRunIndex]=useState<number|null>(null);
+ useEffect(()=>{let mounted=true;setAnalysis(null);setError('');setTab('overview');setRunIndex(null);void samplesForAnalysis(session.id).then(({rows,count})=>{if(mounted)setAnalysis(analyzeSession(session,rows,count))}).catch(e=>{if(mounted)setError(String(e))});return()=>{mounted=false}},[session.id]);
  const a=analysis;
  return <section className="session-analysis"><button className="text-button" onClick={close}>← Alle sessies</button><h2 className="page-title">Sessieanalyse</h2><p>{new Date(session.startedAt).toLocaleString('nl-NL')} · {session.status==='stopped'?'Afgerond':'Onderbroken / niet afgerond'} · lokaal</p>
  {error&&<p role="alert" className="notice err">{error}</p>}{!a&&!error&&<p className="panel">Meetdata laden…</p>}{a&&<><section className="panel route-panel"><div className="section-title"><h2>GPS-route</h2><span className="muted">{a.gpsAccepted} geldige fixes</span></div><Route points={a.route}/><p className="hint">Routeprojectie zonder pistekaart; geen verbinding over meetgaten.</p></section>
  <div className="analysis-tabs" aria-label="Sessieanalyse">{([['overview','Overzicht'],['runs','Afdalingen'],['turns','Bochten'],['jumps','Sprongen']] as const).map(([k,label])=><button key={k} className={tab===k?'chosen':''} aria-pressed={tab===k} onClick={()=>setTab(k)}>{label}</button>)}</div>
- {tab==='overview'?<><SummaryTiles a={a}/>
+ {tab==='overview'?<><SummaryTiles a={a} selected={runIndex} onSelect={setRunIndex}/>{runIndex!==null&&<RunDetail a={a} session={session} index={runIndex} close={()=>setRunIndex(null)}/>}
  <AdventureDuration a={a}/>
- <div className="analysis-grid"><section className="panel"><h2>Snelheidsprofiel · horizontaal</h2><div className="hero-value">{f(a.speedMax)} <small>km/h top</small></div><Plot points={a.speed} label="Horizontale snelheid" unit="km/h" smooth/><p className="hint">iOS/browser: {a.speedSources.system} · Positieverschil (schatting): {a.speedSources.position}. Top minimaal 1 s aangehouden. Vloeiende schatting; lichte zones markeren onderbrekingen of bronwissels. Top is gebaseerd op meetwaarden, niet op de getekende lijn.</p></section><section className="panel"><h2>Hoogteprofiel · GPS</h2><Plot points={a.altitude} label="GPS-hoogte" unit="m" color="--chart-secondary" curved/></section><section className="panel"><h2>G-belasting · ruw</h2><Plot points={a.load} label="Totale specifieke kracht" unit="g"/></section><section className="panel"><h2>Meetkwaliteit</h2><div className="quality-grid"><Tile name="Motion-events" value={String(a.motionCount)}/><Tile name="GPS uitgesloten" value={String(a.gpsRejected)}/></div>{session.pocket&&<><p>Automatische rustreferenties: {a.restReferences.length}</p><p className="hint">CSV/JSON-export bevat afzonderlijke, achteraf biasgecorrigeerde acceleratie en rotatie. De grafiek en piekbelasting blijven ruw.</p></>}<p className="hint">Ontbrekende of afgekeurde waarden blijven in de meetdata leeg; alleen het snelheidsprofiel wordt visueel aangevuld.</p></section></div></>:tab==='turns'?<TurnAnalysis analysis={a.turnAnalysis}/>:tab==='runs'?<RunsAnalysis analysis={a.runAnalysis} references={a.restReferences}/>:<section className="panel empty-feature"><h2>Airtime & sprongen</h2><p>Sprongdetectie en airtime vereisen gevalideerde referentiemetingen.</p><button className="secondary" onClick={()=>setTab('overview')}>Bekijk beschikbare metingen</button></section>}</>}
+ <div className="analysis-grid"><section className="panel"><h2>Snelheidsprofiel · horizontaal</h2><div className="hero-value">{f(a.speedMax)} <small>km/h top</small></div><Plot points={a.speed} label="Horizontale snelheid" unit="km/h" smooth/><p className="hint">iOS/browser: {a.speedSources.system} · Positieverschil (schatting): {a.speedSources.position}. Top minimaal 1 s aangehouden; GPS-positieonnauwkeurigheid maximaal 15 m. Vloeiende schatting; lichte zones markeren onderbrekingen of bronwissels. Top is gebaseerd op meetwaarden, niet op de getekende lijn.</p></section><section className="panel"><h2>Hoogteprofiel · GPS</h2><Plot points={a.altitude} label="GPS-hoogte" unit="m" color="--chart-secondary" curved/></section><section className="panel"><h2>G-belasting · ruw</h2><Plot points={a.load} label="Totale specifieke kracht" unit="g"/></section><section className="panel"><h2>Meetkwaliteit</h2><div className="quality-grid"><Tile name="Motion-events" value={String(a.motionCount)}/><Tile name="GPS uitgesloten" value={String(a.gpsRejected)}/></div>{session.pocket&&<><p>Automatische rustreferenties: {a.restReferences.length}</p><p className="hint">CSV/JSON-export bevat afzonderlijke, achteraf biasgecorrigeerde acceleratie en rotatie. De grafiek en piekbelasting blijven ruw.</p></>}<p className="hint">Ontbrekende of afgekeurde waarden blijven in de meetdata leeg; alleen het snelheidsprofiel wordt visueel aangevuld.</p></section></div></>:tab==='turns'?<TurnAnalysis analysis={a.turnAnalysis}/>:tab==='runs'?<RunsAnalysis a={a} session={session} index={runIndex} onSelect={setRunIndex}/>:<section className="panel empty-feature"><h2>Airtime & sprongen</h2><p>Sprongdetectie en airtime vereisen gevalideerde referentiemetingen.</p><button className="secondary" onClick={()=>setTab('overview')}>Bekijk beschikbare metingen</button></section>}</>}
  </section>
 }

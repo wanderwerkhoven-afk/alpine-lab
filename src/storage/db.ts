@@ -66,3 +66,16 @@ export async function sampleBatch(id:string,from:number,last:number,limit:number
  const values=await query<(Sample&{rowId:number})[]>('samples',o=>o.getAll(IDBKeyRange.bound(from,last),limit));
  return {rows:values.filter(s=>s.sessionId===id),next:values.length?values.at(-1)!.rowId+1:last+1};
 }
+
+// The analysis needs GPS, markers and G-load, not complete orientation or IMU rows.
+export async function samplesForAnalysis(id:string){
+ const bounds=await sampleBounds(id);const rows:import('../analytics/session.ts').AnalysisSample[]=[];
+ if(!bounds)return {rows,count:0};
+ let from=bounds.first,count=0;
+ while(from<=bounds.last){
+  const batch=await sampleBatch(id,from,bounds.last,5000);if(batch.next<=from)throw Error('Meetdata lezen mislukt.');from=batch.next;count+=batch.rows.length;
+  for(const s of batch.rows){if(s.kind==='motion')rows.push({kind:s.kind,elapsedMs:s.elapsedMs,gLoad:s.gLoad,phase:s.phase});else if(s.kind!=='orientation')rows.push(s);}
+ }
+ if(count!==bounds.count)throw Error('Meetdata gewijzigd tijdens analyse.');
+ return {rows,count};
+}

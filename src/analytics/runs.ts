@@ -2,7 +2,7 @@ import type {Position} from '../sensors/types.ts';
 import {segmentDistance} from '../physics/metrics.ts';
 
 // Prototype thresholds, to be tuned against labelled on-snow recordings.
-export const RUN_LIMITS={minDistanceM:150,minDropM:40,minDurationMs:30000,minFastDistanceM:100,fastMps:3,liftRiseM:35,liftDurationMs:20000,maxGapMs:15000} as const;
+export const RUN_LIMITS={minDistanceM:150,minDropM:40,minDurationMs:30000,minFastDistanceM:100,fastMps:3,liftRiseM:35,liftDurationMs:20000,maxGapMs:15000,bridgeGapMs:90000,bridgeHeightM:15} as const;
 export type SkiRun={startMs:number;endMs:number;distanceM:number;dropM:number;endReason:'ascent'|'session_end'};
 type Point={t:number;altitude:number;distance:number;fastDistance:number};
 export type RunAnalysis={runs:SkiRun[];count:number|null;incomplete:boolean};
@@ -22,6 +22,8 @@ export class RunDetector{
  private altitudes:{t:number;y:number}[]=[];
  private evaluable=false;
  private incomplete=false;
+ private pausedAt:number|null=null;
+ private resumed=false;
  result():RunAnalysis{return {runs:[...this.runs],count:this.evaluable?this.runs.length:null,incomplete:this.incomplete};}
  get count():number|null{return this.evaluable?this.runs.length:null;}
  private candidate():Omit<SkiRun,'endReason'>|null{
@@ -31,14 +33,18 @@ export class RunDetector{
   return {startMs:start.t,endMs:end.t,distanceM,dropM};
  }
  private clear(){this.previous=null;this.peak=null;this.trough=null;this.startTime=null;this.riseStart=null;this.distance=0;this.fastDistance=0;this.altitudes=[];}
- gap(){if(this.previous)this.incomplete=true;this.clear();}
+ gap(){if(this.previous)this.incomplete=true;this.pausedAt=null;this.resumed=false;this.clear();}
+ // A deliberate pause is not a lift. Keep the last descent until resume or stop.
+ pause(t:number){this.pausedAt=t;}
+ resume(){if(this.pausedAt!==null)this.resumed=true;this.pausedAt=null;}
  finish(t:number){
+  t=this.pausedAt??t;this.pausedAt=null;
   if(this.previous&&t-this.previous.elapsedMs>RUN_LIMITS.maxGapMs){this.gap();return;}
   const candidate=this.candidate();if(candidate)this.runs.push({...candidate,endReason:'session_end'});
   this.clear();
  }
  update(p:Position){
-  if(!good(p))return; // ignore bad fixes, but never span a long gap
+  if(this.pausedAt!==null||!good(p))return; // ignore bad fixes, but never span a long gap
   let d=0;
   if(this.previous){
    const dt=p.fixTimestampMs-this.previous.fixTimestampMs,elapsed=p.elapsedMs-this.previous.elapsedMs;
@@ -46,14 +52,22 @@ export class RunDetector{
    // At most one observation per second, including cached bursts.
    if(dt<1000)return;
    const segment=segmentDistance(this.previous,p);
-   if(dt>RUN_LIMITS.maxGapMs||elapsed>RUN_LIMITS.maxGapMs||segment===null||!Number.isFinite(segment)){this.gap();}
+   if(this.resumed||dt>RUN_LIMITS.maxGapMs||elapsed>RUN_LIMITS.maxGapMs||segment===null||!Number.isFinite(segment)){
+    // A qualified descent near its observed valley can survive a short GPS
+    // outage at the lift queue. No distance or speed is invented in the gap.
+    // The following measured ascent must still independently qualify.
+    const bridge=(this.resumed||(dt<=RUN_LIMITS.bridgeGapMs&&elapsed<=RUN_LIMITS.bridgeGapMs))&&!!this.candidate()&&this.trough!==null&&
+      Math.abs(p.altitudeM!-this.trough.altitude)<=RUN_LIMITS.bridgeHeightM&&Math.abs(this.previous.altitudeM!-this.trough.altitude)<=RUN_LIMITS.bridgeHeightM;
+    if(bridge){this.incomplete=true;this.altitudes=[];this.riseStart=null;}
+    else this.gap();
+   }
    else{
     d=segment;const raw=p.speedMps;
     const speed=raw!==null&&Number.isFinite(raw)&&raw>=0&&raw<=60?raw:d/(dt/1000);
     this.distance+=d;if(speed>=RUN_LIMITS.fastMps)this.fastDistance+=d;
    }
   }
-  this.previous=p;
+  this.resumed=false;this.previous=p;
   const t=p.elapsedMs;
   if(this.startTime===null)this.startTime=t;
   if(t-this.startTime>=RUN_LIMITS.minDurationMs)this.evaluable=true;

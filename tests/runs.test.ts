@@ -33,7 +33,7 @@ test('rejects walking, altitude drift, short drops and missing height',()=>{
 });
 test('long gaps and interrupted sessions cannot complete an unconfirmed run',()=>{
  const d=new RunDetector();feed(d,section(0,60,2200,-2,0,8));
- feed(d,section(90,60,2080,2,480,4));d.finish(150000);
+ feed(d,section(180,60,2080,2,480,4));d.finish(240000);
  assert.equal(d.count,0);assert.equal(d.result().incomplete,true);
  const session:Session={id:'test',startedAt:1000,endedAt:null,status:'interrupted',motionEnabled:true,gpsEnabled:true};
  const rows:Sample[]=section(0,60,2200,-2,0,8);
@@ -45,4 +45,19 @@ test('isolated inaccurate or duplicate positions cannot create a lift transition
  d.update(fix(60,2300,480,8,{quality:'duplicate'}));d.update(fix(61,2500,480,8,{altitudeAccuracyM:80}));
  feed(d,section(62,40,2080,0,480,0));assert.equal(d.count,0);
  d.finish(102000);assert.equal(d.count,1);
+});
+
+test('qualified descent survives short GPS outage near valley, then independently observed ascent',()=>{
+ const d=new RunDetector();feed(d,section(0,60,2200,-2,0,8));
+ feed(d,section(90,60,2080,2,480,4));d.finish(150000);
+ assert.equal(d.count,1);assert.equal(d.result().runs[0].endReason,'ascent');assert.ok(d.result().incomplete);
+ assert.ok(d.result().runs[0].distanceM<490);
+});
+test('pause then stop retains final descent but does not include pause time',()=>{
+ const d=new RunDetector();feed(d,section(0,60,2200,-2,0,8));d.pause(61000);d.finish(360000);
+ assert.equal(d.count,1);assert.ok(d.result().runs[0].endMs<=60000);
+});
+test('pause and resume at same altitude with further descending does not split a run',()=>{
+ const d=new RunDetector();feed(d,section(0,60,2200,-2,0,8));d.pause(61000);d.resume();feed(d,section(360,60,2080,-2,480,8));d.finish(420000);
+ assert.equal(d.count,1);assert.ok(d.result().runs[0].dropM>200);
 });

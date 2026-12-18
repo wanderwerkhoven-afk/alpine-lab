@@ -194,7 +194,7 @@ export class Recorder{
  private async transition(status:'paused'|'stopped'){
   if(this.busy||!this.state.session)return;this.busy=true;
   try{
-   this.detach();this.releaseWake();this.dynamicCalibration.reset();if(this.calibration)this.invalidateCalibration('Kalibratie onderbroken door pauze of stoppen.');if(status==='stopped')this.closeCalibrationTone();if(status==='stopped')this.runs.finish(this.base().elapsedMs);else this.runs.gap();this.marker(status==='paused'?'pause':'stop');
+   this.detach();this.releaseWake();this.dynamicCalibration.reset();if(this.calibration)this.invalidateCalibration('Kalibratie onderbroken door pauze of stoppen.');if(status==='stopped')this.closeCalibrationTone();if(status==='stopped')this.runs.finish(this.base().elapsedMs);else this.runs.pause(this.base().elapsedMs);this.marker(status==='paused'?'pause':'stop');
    const session={...this.state.session,status,endedAt:status==='stopped'?Date.now():null};this.state.session=session;this.lastMotion=null;this.lastGps=null;this.velocity.reset();this.state.altitudeBaseline=null;this.rates=[];this.filtered=null;
    await this.flush();await saveSession(session);
   }catch(e){this.state.error='Opslaan mislukt: '+String(e);}finally{this.busy=false;this.emit(true);}
@@ -204,6 +204,6 @@ export class Recorder{
  async resume(){
   if(this.busy||this.state.session?.status!=='paused')return;
   this.busy=true;const session={...this.state.session,status:'recording' as const};if(session.pocket)this.prepareCalibrationTone();
-  try{await saveSession(session);this.state.session=session;this.busy=false;this.attach();this.marker('resume');if(session.pocket){this.prepareCalibrationTone();if(this.state.statuses.motion==='active'||this.state.statuses.motion==='waiting')this.beginCalibration();void this.requestWake();}this.emit(true);}catch(e){this.busy=false;this.state.error=String(e);this.emit(true);}
+  try{await saveSession(session);this.state.session=session;this.busy=false;this.runs.resume();this.attach();this.marker('resume');if(session.pocket){this.prepareCalibrationTone();if(this.state.statuses.motion==='active'||this.state.statuses.motion==='waiting')this.beginCalibration();void this.requestWake();}this.emit(true);}catch(e){this.busy=false;this.state.error=String(e);this.emit(true);}
  }
 }

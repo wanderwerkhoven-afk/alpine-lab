@@ -3,14 +3,15 @@ import {activityDuration,activityFix,type ActivityDuration,type ActivityFix} fro
 import {RunDetector,type RunAnalysis} from './runs.ts';
 import {VelocityEngine,type SpeedSource} from '../physics/velocity.ts';
 import {detectGpsTurns} from './turns.ts';
-import type {Sample,Position,Session} from '../sensors/types.ts';
+import type {Sample,Motion,Position,Session} from '../sensors/types.ts';
 import {segmentDistance,finite} from '../physics/metrics.ts';
 import {gpsQuality} from '../physics/pocket.ts';
-export type PlotPoint={t:number;y:number;breakBefore?:boolean};
+export type PlotPoint={t:number;y:number;breakBefore?:boolean;fixTimestampMs?:number};
 export type RoutePoint={lat:number;lon:number;breakBefore?:boolean};
 export type Analysis={activity:ActivityDuration;restReferences:RestReference[];count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>};
-export function analyzeSession(session:Session,samples:Sample[]):Analysis{
- const a:Analysis={activity:{skiMs:0,liftMs:0,stillMs:0,unknownMs:0},restReferences:[],count:samples.length,motionCount:0,gpsAccepted:0,gpsRejected:0,distanceM:null,descentM:null,speedMax:null,gMax:null,elapsedMs:0,pausedMs:null,speed:[],distanceTrend:[],descentEvents:[],speedSources:{system:0,position:0},altitude:[],load:[],route:[],runAnalysis:{runs:[],count:null,incomplete:false},turnAnalysis:{turns:[],comparisons:0}};
+export type AnalysisSample=Exclude<Sample,Motion>|Pick<Motion,"kind"|"elapsedMs"|"gLoad"|"phase">;
+export function analyzeSession(session:Session,samples:AnalysisSample[],totalCount=samples.length):Analysis{
+ const a:Analysis={activity:{skiMs:0,liftMs:0,stillMs:0,unknownMs:0},restReferences:[],count:totalCount,motionCount:0,gpsAccepted:0,gpsRejected:0,distanceM:null,descentM:null,speedMax:null,gMax:null,elapsedMs:0,pausedMs:null,speed:[],distanceTrend:[],descentEvents:[],speedSources:{system:0,position:0},altitude:[],load:[],route:[],runAnalysis:{runs:[],count:null,incomplete:false},turnAnalysis:{turns:[],comparisons:0}};
  const velocity=new VelocityEngine();
  const runs=new RunDetector();
  const turnFixes:(Position|null)[]=[];const activityFixes:ActivityFix[]=[];let activityBreak=true,activityPaused=false;
@@ -26,7 +27,9 @@ export function analyzeSession(session:Session,samples:Sample[]):Analysis{
    if(sample.label==='calibration_complete')pocketValid=true;
    if(sample.label.startsWith('pocket_placement_start:')||['calibration_failed','calibration_interrupted','calibration_unavailable','pause','resume','recording_recovered','page_hidden'].includes(sample.label))pocketValid=false;
    if(sample.label==='stop'&&session.status==='stopped')runs.finish(t);
-   else if(['pause','resume','page_hidden','page_visible','recording_recovered','start','stop'].includes(sample.label)||sample.label.startsWith('gps_error_'))runs.gap();
+   else if(sample.label==='pause')runs.pause(t);
+   else if(sample.label==='resume')runs.resume();
+   else if(['page_hidden','page_visible','recording_recovered','start','stop'].includes(sample.label)||sample.label.startsWith('gps_error_'))runs.gap();
    if(['pause','resume','page_hidden','page_visible','recording_recovered','stop','start'].includes(sample.label)){previous=null;baseline=null;baselineMotion=true;distanceBreak=true;turnFixes.push(null);velocity.reset();}
    if(sample.label.startsWith('gps_error_'))velocity.reset();
    if(sample.label==='pause'){pauseStart=t;pauseSeen=true;}
@@ -46,10 +49,10 @@ export function analyzeSession(session:Session,samples:Sample[]):Analysis{
   if(Number.isFinite(sample.fixTimestampMs)&&(previousFix===null||sample.fixTimestampMs>previousFix))previousFix=sample.fixTimestampMs;
   runs.update({...sample,quality});
   const {reading}=velocity.update({...sample,quality});
-  if(reading){a.speed.push({t,y:reading.mps*3.6,breakBefore:reading.breakBefore||a.speed.length===0});a.speedSources[reading.source]++;}
+  if(reading){a.speed.push({t,y:reading.mps*3.6,fixTimestampMs:reading.fixTimestampMs,breakBefore:reading.breakBefore||a.speed.length===0});a.speedSources[reading.source]++;}
   if(quality!=='accepted'||!Number.isFinite(sample.latitude)||!Number.isFinite(sample.longitude)){a.gpsRejected++;if(quality!=='duplicate'&&quality!=='out_of_order'){turnFixes.push(null);activityBreak=true;}continue;}
   a.gpsAccepted++;
-  if(!activityPaused){activityFixes.push(activityFix(sample,reading?.source==='position'?reading.mps:null,activityBreak));activityBreak=false;}
+  if(!activityPaused){activityFixes.push(activityFix({...sample,quality},reading?.source==='position'?reading.mps:null,activityBreak));activityBreak=false;}
   turnFixes.push(sample);
   const d=segmentDistance(previous,sample),connected=d!==null&&Number.isFinite(d);
   if(connected){

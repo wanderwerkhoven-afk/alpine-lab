@@ -123,3 +123,15 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .chart-inspector-mini .chart-readout-active{display:flex;position:absolute;bottom:40px;left:0;right:0;min-height:0;padding:7px;background:var(--panel);border:1px solid var(--line);border-radius:8px;z-index:3;box-shadow:0 3px 12px #0003;pointer-events:none}
 .export-panel{display:grid;gap:12px}
 .export-panel .export-file{margin:0;display:grid;gap:8px;overflow-wrap:anywhere}
+/* One independently selectable histogram bar per descent. Height = vertical loss. */
+.run-histogram{display:flex;align-items:stretch;gap:4px;min-height:48px;overflow-x:auto;margin-top:6px;max-width:100%}
+.run-histogram button{position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;flex:1 0 25px;min-width:25px;max-width:64px;height:48px;min-height:44px;background:transparent;border:1px solid transparent;padding:2px 3px 0;border-radius:6px;gap:2px;color:var(--muted)}
+.run-histogram button i{display:block;width:100%;max-height:28px;min-height:4px;background:var(--chart-secondary);border-radius:3px 3px 1px 1px;opacity:.72}
+.run-histogram button small{font-size:10px;font-weight:650;line-height:11px}
+.run-histogram button.chosen{border-color:var(--active-border);background:var(--active-surface);color:var(--accent)}
+.run-histogram button.chosen i{background:var(--chart-primary);opacity:1}
+.run-detail{border-color:var(--active-border)}
+.run-detail>.metrics{margin-top:12px}
+.run-list-button{display:grid;gap:4px;width:100%;text-align:left;background:transparent;border-color:transparent;padding:8px 4px}
+.run-list-button span{font-size:12px;color:var(--muted);font-weight:500}
+.run-list-button.chosen{background:var(--active-surface);border-color:var(--active-border)}
