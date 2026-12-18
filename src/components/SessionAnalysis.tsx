@@ -1,6 +1,6 @@
 import {KpiTrend} from './KpiTrend.tsx';
 import type {ReactNode} from 'react';
-import {smoothCurve} from '../visualization/smoothCurve.ts';
+import {altitudeProfile,altitudeReading} from '../visualization/altitudeProfile.ts';
 import {speedProfile} from '../visualization/speedProfile.ts';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {ChartInspector} from './ChartInspector.tsx';
@@ -14,12 +14,11 @@ import type {SkiRun} from '../analytics/runs.ts';
 import {compactTrend} from '../visualization/kpiTrends.ts';
 const f=(n:number|null,d=1)=>n===null?'—':n.toLocaleString('nl-NL',{maximumFractionDigits:d,minimumFractionDigits:d});
 const duration=(ms:number)=>{let s=Math.floor(ms/1000);return Math.floor(s/3600)+'u '+Math.floor(s/60)%60+'m '+s%60+'s'};
-function Plot({points,unit,color='--chart-primary',label,smooth=false,curved=false}:{points:PlotPoint[];unit:string;color?:string;label:string;smooth?:boolean;curved?:boolean}){
+function Plot({points,unit,color='--chart-primary',label,smooth=false,height=false}:{points:PlotPoint[];unit:string;color?:string;label:string;smooth?:boolean;height?:boolean}){
  const ref=useRef<HTMLCanvasElement>(null);
- const profile=useMemo(()=>smooth?speedProfile(points):null,[smooth,points]);
- const curves=useMemo(()=>curved?smoothCurve(points):[],[curved,points]);
+ const profile=useMemo(()=>smooth?speedProfile(points):height?altitudeProfile(points):null,[smooth,height,points]);
  const shown=profile?.points??points;
- const drawn=useMemo(()=>!smooth&&!curved&&points.length>6000?compactTrend(points,points.at(-1)?.t??1,1200):points,[points,smooth,curved]);
+ const drawn=useMemo(()=>!smooth&&!height&&points.length>6000?compactTrend(points,points.at(-1)?.t??1,1200):points,[points,smooth,height]);
  const start=shown[0]?.t??0,end=shown.at(-1)?.t??0,span=Math.max(1,end-start);
  const {min,max}=useMemo(()=>{
   let min=points[0]?.y??0,max=min;for(const p of points){min=Math.min(min,p.y);max=Math.max(max,p.y)}
@@ -27,12 +26,12 @@ function Plot({points,unit,color='--chart-primary',label,smooth=false,curved=fal
   return {min,max};
  },[points,smooth]);
  useEffect(()=>{const c=ref.current;if(!c)return;const paint=()=>{const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;const dpr=window.devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;const x=c.getContext('2d');if(!x)return;x.scale(dpr,dpr);const left=48,right=w-12,top=25,bottom=h-28;
- if(!points.length||(smooth&&!profile?.points.length)){x.fillStyle=canvasColor('--chart-text');x.font='12px system-ui';x.textAlign='center';x.fillText('Geen geldige metingen',w/2,h/2);return;}
+ if(!shown.length){x.fillStyle=canvasColor('--chart-text');x.font='12px system-ui';x.textAlign='center';x.fillText('Geen geldige metingen',w/2,h/2);return;}
  const px=(t:number)=>left+(t-start)/span*(right-left),py=(y:number)=>bottom-(y-min)/(max-min)*(bottom-top);
  x.font='10px system-ui';x.fillStyle=canvasColor('--chart-text');x.textBaseline='middle';const tickStep=(max-min)/3;const decimals=Math.max(unit==='g'?1:0,tickStep<2?1:0,tickStep<.2?2:0);for(let i=0;i<4;i++){const y=min+(max-min)*i/3;x.strokeStyle=canvasColor('--chart-grid');x.beginPath();x.moveTo(left,py(y));x.lineTo(right,py(y));x.stroke();x.fillText(y.toFixed(decimals),0,py(y));}
  const stroke=canvasColor(color);x.strokeStyle=stroke;x.lineWidth=smooth?2.5:1.8;x.lineCap='round';x.lineJoin='round';
  if(profile){
-  // Subtle background band marks intervals without a valid measured speed;
+  // Subtle background band marks intervals without a valid measurement;
   // the line itself stays continuous, including across long interruptions.
   x.save();x.fillStyle=stroke;x.globalAlpha=.065;
   for(const gap of profile.gaps)x.fillRect(px(gap.start),top,px(gap.end)-px(gap.start),bottom-top);
@@ -41,28 +40,22 @@ function Plot({points,unit,color='--chart-primary',label,smooth=false,curved=fal
    if(!run.segments.length){x.fillStyle=stroke;x.beginPath();x.arc(px(run.first.t),py(run.first.y),2.5,0,Math.PI*2);x.fill();continue;}
    const trace=()=>{x.beginPath();x.moveTo(px(run.first.t),py(run.first.y));for(const {c1,c2,to} of run.segments)x.bezierCurveTo(px(c1.t),py(c1.y),px(c2.t),py(c2.y),px(to.t),py(to.y));};
    // Fill the reconstructed visual speed profile, not the measurement series.
-   const gradient=x.createLinearGradient(0,top,0,bottom);
+   if(smooth){const gradient=x.createLinearGradient(0,top,0,bottom);
    gradient.addColorStop(0,stroke);gradient.addColorStop(1,'transparent');
-   trace();const last=run.segments.at(-1)!.to;x.lineTo(px(last.t),bottom);x.lineTo(px(run.first.t),bottom);x.closePath();x.save();x.globalAlpha=.16;x.fillStyle=gradient;x.fill();x.restore();
+   trace();const last=run.segments.at(-1)!.to;x.lineTo(px(last.t),bottom);x.lineTo(px(run.first.t),bottom);x.closePath();x.save();x.globalAlpha=.16;x.fillStyle=gradient;x.fill();x.restore();}
    trace();x.stroke();
-  }
- }else if(curved){
-  for(const run of curves){
-   x.beginPath();x.moveTo(px(run.first.t),py(run.first.y));
-   if(!run.segments.length){x.fillStyle=stroke;x.arc(px(run.first.t),py(run.first.y),2.5,0,Math.PI*2);x.fill();continue;}
-   for(const {c1,c2,to} of run.segments)x.bezierCurveTo(px(c1.t),py(c1.y),px(c2.t),py(c2.y),px(to.t),py(to.y));
-   x.stroke();
   }
  }else{
   x.beginPath();for(let i=0;i<drawn.length;i++){const p=drawn[i];if(i===0||p.breakBefore)x.moveTo(px(p.t),py(p.y));else x.lineTo(px(p.t),py(p.y));}x.stroke();
   if(points.length===1){x.fillStyle=stroke;x.beginPath();x.arc(px(points[0].t),py(points[0].y),3,0,Math.PI*2);x.fill();}
  }
- x.textBaseline='alphabetic';x.fillStyle=canvasColor('--chart-text');x.fillText(unit,0,10);x.fillText(duration(start),left,h-7);x.textAlign='right';x.fillText(duration(end),right,h-7);};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,drawn,unit,color,smooth,curved,profile,curves,min,max,start,end,span]);
+ x.textBaseline='alphabetic';x.fillStyle=canvasColor('--chart-text');x.fillText(unit,0,10);x.fillText(duration(start),left,h-7);x.textAlign='right';x.fillText(duration(end),right,h-7);};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,drawn,unit,color,smooth,height,profile,min,max,start,end,span]);
  return <ChartInspector label={label} unit={unit} color={color} decimals={unit==='g'?2:1} start={start} end={start+span} insets={{left:48,right:12,top:25,bottom:28}} empty={!shown.length} resolve={(t,tolerance)=>{
   const at=Math.min(t,end);
+  if(height&&profile){const r=altitudeReading(profile,at);return {t:at,value:r.value,vertical:r.value===null?undefined:(max-r.value)/(max-min),note:r.gap?'Geïnterpoleerde hoogte · meetgat':r.measured?'Gemeten GPS-hoogte':'Geïnterpoleerde hoogte'};}
   if(profile){const y=curveValue(profile.runs,at);return {t:at,value:y,vertical:y===null?undefined:(max-y)/(max-min),note:profile.gaps.some(g=>at>g.start&&at<g.end)?'Geïnterpoleerd · meetgat / bronwissel':'Vloeiende snelheidsschatting'};}
   const p=nearestObservation(points,at,tolerance);return p?{t:p.t,value:p.y,vertical:(max-p.y)/(max-min)}:{t:at,value:null};
- }}><canvas className="analysis-chart" role="img" aria-label={label+'; tijd sinds start'+(smooth?'; vloeiend gereconstrueerd tussen eerste en laatste meting, lichte zones zijn onderbrekingen of bronwissels':'; onderbrekingen niet verbonden')} ref={ref}/></ChartInspector>;
+ }}><canvas className="analysis-chart" role="img" aria-label={label+'; tijd sinds start'+(smooth||height?'; vloeiend geïnterpoleerd tussen eerste en laatste meting, lichte zones markeren meetgaten'+(smooth?' of bronwissels':''):'; onderbrekingen niet verbonden')} ref={ref}/></ChartInspector>;
 }
 function Route({points}:{points:RoutePoint[]}){
  const ref=useRef<HTMLCanvasElement>(null);
@@ -195,6 +188,6 @@ export function SessionAnalysis({session,close,resume,busy=false}:{session:Sessi
  <div ref={tabsRef} aria-hidden="true"/><div className="analysis-tabs" aria-label="Sessieanalyse">{([['overview','Overzicht'],['runs','Afdalingen'],['turns','Bochten'],['jumps','Sprongen']] as const).map(([k,label])=><button key={k} className={tab===k?'chosen':''} aria-pressed={tab===k} onClick={()=>{if(k==='overview')showOverview();else{setRunIndex(null);setTab(k);}}}>{label}</button>)}</div>
  {tab==='overview'?<><SummaryTiles a={a} selected={runIndex} onSelect={selectRun}/>{runIndex!==null&&<RunDetail a={a} session={session} index={runIndex} onScopeChange={changeScope}/>}
  {runIndex===null&&<><AdventureDuration a={a}/>
- <div className="analysis-grid"><section ref={speedRef} className="panel speed-profile-panel"><div className="section-title run-scope-heading"><h2>Snelheidsprofiel · horizontaal</h2><RunScope runs={a.runAnalysis.runs} selected={null} onChange={changeScope}/></div><div className="hero-value">{f(a.speedMax)} <small>km/h top</small></div><Plot points={a.speed} label="Horizontale snelheid" unit="km/h" smooth/><p className="hint">iOS/browser: {a.speedSources.system} · Positieverschil (schatting): {a.speedSources.position}. Top minimaal 1 s aangehouden; GPS-positieonnauwkeurigheid maximaal 15 m. Vloeiende schatting; lichte zones markeren onderbrekingen of bronwissels. Top is gebaseerd op meetwaarden, niet op de getekende lijn.</p></section><section className="panel"><h2>Hoogteprofiel · GPS</h2><Plot points={a.altitude} label="GPS-hoogte" unit="m" color="--chart-secondary" curved/></section><section className="panel"><h2>G-belasting · ruw</h2><Plot points={a.load} label="Totale specifieke kracht" unit="g"/></section><section className="panel"><h2>Meetkwaliteit</h2><div className="quality-grid"><Tile name="Motion-events" value={String(a.motionCount)}/><Tile name="GPS uitgesloten" value={String(a.gpsRejected)}/></div>{session.pocket&&<><p>Automatische rustreferenties: {a.restReferences.length}</p><p className="hint">CSV/JSON-export bevat afzonderlijke, achteraf biasgecorrigeerde acceleratie en rotatie. De grafiek en piekbelasting blijven ruw.</p></>}<p className="hint">Ontbrekende of afgekeurde waarden blijven in de meetdata leeg; alleen het snelheidsprofiel wordt visueel aangevuld.</p></section></div></>}</>:tab==='turns'?<TurnAnalysis a={a} session={session}/>:tab==='runs'?<RunsAnalysis a={a} session={session} index={runIndex} onSelect={selectRun} onScopeChange={changeScope}/>:<section className="panel empty-feature"><h2>Airtime & sprongen</h2><p>Sprongdetectie en airtime vereisen gevalideerde referentiemetingen.</p><button className="secondary" onClick={()=>setTab('overview')}>Bekijk beschikbare metingen</button></section>}</>}
+ <div className="analysis-grid"><section ref={speedRef} className="panel speed-profile-panel"><div className="section-title run-scope-heading"><h2>Snelheidsprofiel · horizontaal</h2><RunScope runs={a.runAnalysis.runs} selected={null} onChange={changeScope}/></div><div className="hero-value">{f(a.speedMax)} <small>km/h top</small></div><Plot points={a.speed} label="Horizontale snelheid" unit="km/h" smooth/><p className="hint">iOS/browser: {a.speedSources.system} · Positieverschil (schatting): {a.speedSources.position}. Top minimaal 1 s aangehouden; GPS-positieonnauwkeurigheid maximaal 15 m. Vloeiende schatting; lichte zones markeren onderbrekingen of bronwissels. Top is gebaseerd op meetwaarden, niet op de getekende lijn.</p></section><section className="panel"><h2>Hoogteprofiel · GPS</h2><Plot points={a.altitude} label="GPS-hoogte" unit="m" color="--chart-secondary" height/><p className="hint">Lichte zones: geïnterpoleerde hoogte bij meetgaten. Alleen de grafiek wordt aangevuld.</p></section><section className="panel"><h2>G-belasting · ruw</h2><Plot points={a.load} label="Totale specifieke kracht" unit="g"/></section><section className="panel"><h2>Meetkwaliteit</h2><div className="quality-grid"><Tile name="Motion-events" value={String(a.motionCount)}/><Tile name="GPS uitgesloten" value={String(a.gpsRejected)}/></div>{session.pocket&&<><p>Automatische rustreferenties: {a.restReferences.length}</p><p className="hint">CSV/JSON-export bevat afzonderlijke, achteraf biasgecorrigeerde acceleratie en rotatie. De grafiek en piekbelasting blijven ruw.</p></>}<p className="hint">Ontbrekende of afgekeurde waarden blijven in de meetdata leeg; het snelheids- en hoogteprofiel worden alleen visueel aangevuld.</p></section></div></>}</>:tab==='turns'?<TurnAnalysis a={a} session={session}/>:tab==='runs'?<RunsAnalysis a={a} session={session} index={runIndex} onSelect={selectRun} onScopeChange={changeScope}/>:<section className="panel empty-feature"><h2>Airtime & sprongen</h2><p>Sprongdetectie en airtime vereisen gevalideerde referentiemetingen.</p><button className="secondary" onClick={()=>setTab('overview')}>Bekijk beschikbare metingen</button></section>}</>}
  </section>
 }
