@@ -150,3 +150,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .turn-pages{margin:12px 0 0}.turn-pages button{padding:9px}
 .pause-preview-card{width:100%;display:grid;gap:8px}
 .preview-banner{margin-top:12px;border-color:var(--active-border);display:grid;gap:10px}
+
+/* Keep the selected descent clear of the sticky analysis navigation. */
+.run-detail{scroll-margin-top:68px}
+.run-detail>.section-title{margin-top:14px}
+.run-detail>button:last-child{margin-top:12px}
