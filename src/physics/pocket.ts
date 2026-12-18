@@ -24,11 +24,11 @@ export function lowPass(previous:number|null,current:number|null,deltaMs:number|
  if(previous===null||deltaMs===null||deltaMs<=0||deltaMs>100)return current;
  return previous+(1-Math.exp(-2*Math.PI*cutoffHz*deltaMs/1000))*(current-previous);
 }
-export function calibrate(samples:Motion[],elapsedMs:number):Calibration{
+export function calibrate(samples:Motion[],elapsedMs:number,minDurationMs=4500):Calibration{
  const fail=(reason:string):Calibration=>({state:'failed',reason,sampleCount:samples.length,elapsedMs});
  if(samples.length<100)return fail('Te weinig motion-metingen.');
  const duration=samples.at(-1)!.elapsedMs-samples[0].elapsedMs;
- if(duration<4500||samples.some((s,i)=>i>0&&s.elapsedMs-samples[i-1].elapsedMs>150))return fail('Rustvenster is te kort of bevat een meetgat.');
+ if(duration<minDurationMs||samples.some((s,i)=>i>0&&s.elapsedMs-samples[i-1].elapsedMs>150))return fail('Rustvenster is te kort of bevat een meetgat.');
  const valid=samples.filter(s=>complete(s.gravity)&&complete(s.linear)&&[s.rotation.alpha,s.rotation.beta,s.rotation.gamma].every(v=>v!==null&&Number.isFinite(v)));
  if(valid.length<samples.length*.95)return fail('Ontbrekende acceleratie- of rotatiewaarden.');
  const avg=(values:number[])=>values.reduce((a,b)=>a+b,0)/values.length;

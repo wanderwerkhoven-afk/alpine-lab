@@ -15,7 +15,8 @@ export class DynamicCalibration{
  private up:Vector|null=null;
  private latched=true; // initial calibration already represents the first stop
  private movementStart:number|null=null;
- reset(requireMovement=true){this.gps=[];this.rest=[];this.lastFix=null;this.lastMotion=null;this.up=null;this.movementStart=null;this.latched=requireMovement;}
+ private minRestMs:number=DYNAMIC_REST.minRestMs;
+ reset(requireMovement=true){this.gps=[];this.rest=[];this.lastFix=null;this.lastMotion=null;this.up=null;this.movementStart=null;this.latched=requireMovement;this.minRestMs=requireMovement?DYNAMIC_REST.minRestMs:3500;}
  private clearRest(){this.rest=[];this.up=null;}
  private moving(t:number){
   this.clearRest();
@@ -57,15 +58,15 @@ export class DynamicCalibration{
   if(!this.rest.length)this.up=check.up;
   this.rest.push(s);
   // Bound memory even if GPS arrives too sparsely to confirm a candidate.
-  while(this.rest.length&&t-this.rest[0].elapsedMs>DYNAMIC_REST.minRestMs+3000)this.rest.shift();
+  while(this.rest.length&&t-this.rest[0].elapsedMs>this.minRestMs+3000)this.rest.shift();
   const start=this.rest[0].elapsedMs;
-  if(t-start<DYNAMIC_REST.minRestMs)return null;
+  if(t-start<this.minRestMs)return null;
   const fixes=this.gps.filter(g=>g.t>=start- DYNAMIC_REST.maxGpsAgeMs&&g.t<=t);
-  if(fixes.length<DYNAMIC_REST.minFixes||fixes[0].t>start||fixes.at(-1)!.t<start+DYNAMIC_REST.minRestMs-1000)return null;
-  const result=calibrate(this.rest,t);
+  if(fixes.length<DYNAMIC_REST.minFixes||fixes[0].t>start||fixes.at(-1)!.t<start+this.minRestMs-1000)return null;
+  const result=calibrate(this.rest,t,this.minRestMs);
   this.clearRest();
   if(result.state!=='complete')return null;
-  this.latched=true;
+  this.latched=true;this.minRestMs=DYNAMIC_REST.minRestMs;
   return result;
  }
 }

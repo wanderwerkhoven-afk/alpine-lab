@@ -156,3 +156,5 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .run-scope-heading{align-items:center;gap:8px}
 .run-scope-heading h2{flex:1;min-width:0;margin:0}
 .run-scope{flex:0 0 auto;max-width:48%;min-height:44px;padding:4px 7px;font-size:12px;font-weight:650;border-radius:8px;color:var(--accent);background:var(--active-surface);border:1px solid var(--active-border)}
+
+.pause-reason{display:grid;gap:10px;margin:12px 0}.pause-reason label{display:grid;gap:6px}.pause-reason select,.pause-reason input{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);box-sizing:border-box}

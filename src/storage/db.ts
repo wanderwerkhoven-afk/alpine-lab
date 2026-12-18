@@ -74,17 +74,19 @@ export async function samplesForAnalysis(id:string){
  const bounds=await sampleBounds(id);const rows:import('../analytics/session.ts').AnalysisSample[]=[];
  if(!bounds)return {rows,count:0};
  let from=bounds.first,count=0;const binner=new ImuBinner();let bias:RestReference['rotationBias']|undefined;
+ const appendBin=(imu:ReturnType<ImuBinner['flush']>)=>{if(imu)rows.push({kind:'imu-bin',elapsedMs:imu.t,imu});};
  while(from<=bounds.last){
   const batch=await sampleBatch(id,from,bounds.last,5000);if(batch.next<=from)throw Error('Meetdata lezen mislukt.');from=batch.next;count+=batch.rows.length;
   for(const s of batch.rows){
-   if(s.kind==='motion'){const imu=binner.push(projectTurnMotion(s,bias));rows.push({kind:s.kind,elapsedMs:s.elapsedMs,gLoad:s.gLoad,phase:s.phase,...(imu?{imu}:{})});}
+   if(s.kind==='motion'){appendBin(binner.push(projectTurnMotion(s,bias,true)));rows.push({kind:s.kind,elapsedMs:s.elapsedMs,gLoad:s.gLoad,phase:s.phase});}
    else if(s.kind!=='orientation'){
-    if(s.kind==='marker'){const ref=readReference(s.label);if(ref)bias=ref.rotationBias;
-     if(s.label.startsWith('pocket_placement_start:')||['calibration_failed','calibration_interrupted','calibration_unavailable','pause','resume','recording_recovered','page_hidden'].includes(s.label)){bias=undefined;binner.flush();}}
+    if(s.kind==='marker'){const ref=readReference(s.label);if(ref){appendBin(binner.boundary());bias=ref.rotationBias;}
+     if(s.label.startsWith('pocket_placement_start:')||['calibration_failed','calibration_interrupted','calibration_unavailable','pause','resume','recording_recovered','page_hidden','page_visible','stop','start'].includes(s.label)){bias=undefined;appendBin(binner.boundary());}else if(s.label.startsWith('motion_gap_ms_'))appendBin(binner.boundary());}
     rows.push(s);
    }
   }
  }
+ appendBin(binner.flush());
  if(count!==bounds.count)throw Error('Meetdata gewijzigd tijdens analyse.');
  return {rows,count};
 }

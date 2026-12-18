@@ -44,7 +44,7 @@ export class Recorder{
   const motionPermission=motionEnabled?permission(window.DeviceMotionEvent as unknown as PermissionConstructor|undefined):Promise.resolve<SensorStatus>('idle');
   const orientationPermission=motionEnabled?permission(window.DeviceOrientationEvent as unknown as PermissionConstructor|undefined):Promise.resolve<SensorStatus>('idle');
   this.state=initial();this.autoRecovery=false;this.dynamicCalibration.reset();this.velocity=new VelocityEngine();this.runs=new RunDetector();this.monoStart=performance.now();this.lastMotion=null;this.lastGps=null;this.rates=[];this.filtered=null;this.lastFix=null;this.calibration=null;this.wakeWanted=pocket;if(pocket)this.prepareCalibrationTone();
-  const session:Session=recover?{...recover,status:'recording',endedAt:null,calibration:undefined}:{id:crypto.randomUUID(),startedAt:Date.now(),endedAt:null,status:'recording',motionEnabled,gpsEnabled,pocket,...(pocket?{placement:'right-pocket-screen-in-upright' as const}:{})};
+  const session:Session=recover?{...recover,status:'recording',endedAt:null,calibration:undefined,pauseReason:undefined,pauseElapsedMs:undefined}:{id:crypto.randomUUID(),startedAt:Date.now(),endedAt:null,status:'recording',motionEnabled,gpsEnabled,pocket,...(pocket?{placement:'right-pocket-screen-in-upright' as const}:{})};
   this.state.session=session;this.state.recovered=!!recover;this.state.statuses={motion:motionEnabled?'waiting':'idle',orientation:motionEnabled?'waiting':'idle',gps:gpsEnabled?'waiting':'idle'};this.emit(true);
   try{
    if(recover){const last=await lastSampleFor(recover.id);this.monoStart=performance.now()-recoveryElapsed(recover,last,Date.now());}
@@ -125,7 +125,7 @@ export class Recorder{
  private armAutomaticRecovery(){
   if(!this.state.session?.pocket||!this.state.session.gpsEnabled)return;
   this.autoRecovery=true;this.dynamicCalibration.reset(false);
-  this.state.calibrationReason='Automatisch opnieuw kalibreren bij stabiele stilstand met GPS.';
+  this.state.calibrationReason='Voorlopige opname actief; herstel automatisch bij stabiele stilstand met GPS.';
  }
  private tickCalibration(){
   if(!this.calibration||!this.active())return;
@@ -133,11 +133,11 @@ export class Recorder{
  }
  private onMotion=(e:DeviceMotionEvent)=>{
   if(!this.active())return;const now=performance.now(),delta=this.lastMotion===null?null:now-this.lastMotion;this.lastMotion=now;
-  if(delta!==null && delta>500){this.state.gaps++;this.rates=[];this.filtered=null;this.marker('motion_gap_ms_'+Math.round(delta));}
+  if(delta!==null && delta>500){this.state.gaps++;this.rates=[];this.filtered=null;this.marker('motion_gap_ms_'+Math.round(delta));if(this.state.session?.pocket&&!document.hidden&&this.state.pocketPhase==='tracking'){this.invalidateCalibration('Meetonderbreking: nieuwe rustreferentie nodig.');this.armAutomaticRecovery();}}
   else if(delta!==null&&delta>0){this.rates.push(delta);if(this.rates.length>80)this.rates.shift();}
   const gravity=vec(e.accelerationIncludingGravity),linear=vec(e.acceleration),rotation={alpha:finite(e.rotationRate?.alpha),beta:finite(e.rotationRate?.beta),gamma:finite(e.rotationRate?.gamma)},g=gLoad(gravity);
   const rawInterval=finite(e.interval),rate=sampleRate(this.rates),interval=normalizeInterval(rawInterval,rate?1000/rate:null);
-  const component=motionComponents(gravity,linear);this.filtered=lowPass(this.filtered,g,delta);
+  const component=motionComponents(gravity,linear);this.filtered=lowPass(this.filtered,g,delta,2);
   const phase:Motion['phase']=!this.state.session?.pocket?'tracking':this.state.pocketPhase==='tracking'?'tracking':this.state.pocketPhase==='calibration'?'calibration':this.state.pocketPhase==='failed'?'unvalidated':'placement';
   const s:Motion={...this.base(),kind:'motion',gravity,linear,rotation,intervalMs:interval.ms,reportedIntervalRaw:rawInterval,reportedIntervalUnit:interval.unit,deltaMs:delta,gLoad:g,filteredG:this.filtered,verticalMps2:component?.vertical??null,horizontalMps2:component?.horizontal??null,phase};
 
@@ -194,16 +194,28 @@ export class Recorder{
  private async transition(status:'paused'|'stopped'){
   if(this.busy||!this.state.session)return;this.busy=true;
   try{
-   this.detach();this.releaseWake();this.dynamicCalibration.reset();if(this.calibration)this.invalidateCalibration('Kalibratie onderbroken door pauze of stoppen.');if(status==='stopped')this.closeCalibrationTone();if(status==='stopped')this.runs.finish(this.base().elapsedMs);else this.runs.pause(this.base().elapsedMs);this.marker(status==='paused'?'pause':'stop');
-   const session={...this.state.session,status,endedAt:status==='stopped'?Date.now():null};this.state.session=session;this.lastMotion=null;this.lastGps=null;this.velocity.reset();this.state.altitudeBaseline=null;this.rates=[];this.filtered=null;
+   this.detach();this.releaseWake();this.dynamicCalibration.reset();if(this.calibration)this.invalidateCalibration('Kalibratie onderbroken door pauze of stoppen.');if(status==='stopped')this.closeCalibrationTone();if(status==='stopped')this.runs.finish(this.base().elapsedMs);else this.runs.pause(this.base().elapsedMs);const transitionBase=this.base();this.push({...transitionBase,kind:'marker',label:status==='paused'?'pause':'stop'});
+   const session={...this.state.session,status,endedAt:status==='stopped'?Date.now():null,...(status==='paused'?{pauseReason:undefined,pauseElapsedMs:transitionBase.elapsedMs}:{})};this.state.session=session;this.lastMotion=null;this.lastGps=null;this.velocity.reset();this.state.altitudeBaseline=null;this.rates=[];this.filtered=null;
    await this.flush();await saveSession(session);
   }catch(e){this.state.error='Opslaan mislukt: '+String(e);}finally{this.busy=false;this.emit(true);}
  }
  pause(){if(this.state.session?.status==='recording')return this.transition('paused');}
+ async setPauseReason(reason:string){
+  const session=this.state.session;if(this.busy||session?.status!=='paused')return;
+  const clean=reason.trim().slice(0,200);
+  if(session.pauseElapsedMs===undefined)throw Error('Pauzebegin niet bekend voor deze oude sessie.');
+  if(clean===(session.pauseReason??''))return;
+  this.busy=true;
+  try{
+   this.push({kind:'marker',sessionId:session.id,elapsedMs:session.pauseElapsedMs,timestampMs:session.startedAt+session.pauseElapsedMs,label:'pause_reason:'+JSON.stringify(clean)});
+   await this.flush();const updated={...session,pauseReason:clean};await saveSession(updated);this.state.session=updated;
+  }finally{this.busy=false;this.emit(true);}
+ }
+
  stop(){if(this.state.session?.status==='recording'||this.state.session?.status==='paused')return this.transition('stopped');}
  async resume(){
   if(this.busy||this.state.session?.status!=='paused')return;
-  this.busy=true;const session={...this.state.session,status:'recording' as const};if(session.pocket)this.prepareCalibrationTone();
+  this.busy=true;const session={...this.state.session,status:'recording' as const,pauseReason:undefined,pauseElapsedMs:undefined};if(session.pocket)this.prepareCalibrationTone();
   try{await saveSession(session);this.state.session=session;this.busy=false;this.runs.resume();this.attach();this.marker('resume');if(session.pocket){this.prepareCalibrationTone();if(this.state.statuses.motion==='active'||this.state.statuses.motion==='waiting')this.beginCalibration();void this.requestWake();}this.emit(true);}catch(e){this.busy=false;this.state.error=String(e);this.emit(true);}
  }
 }

@@ -67,3 +67,11 @@ test('after interrupted or timed-out initial calibration, fresh GPS-confirmed re
  assert.equal(feed(d,8020,18000,false,0).length,1);
  assert.equal(feed(d,18020,26000,false,0).length,0);
 });
+test('recovery can qualify a shorter stable GPS-confirmed stop without lowering regular reference requirement',()=>{
+ const d=new DynamicCalibration();d.reset(false);
+ assert.equal(feed(d,0,3500,false,5).length,0);
+ const result=feed(d,3520,8500,false,0);
+ assert.equal(result.length,1);
+ assert.ok(result[0].windowEndMs!-result[0].windowStartMs!>=3500);
+ assert.ok(result[0].windowEndMs!-result[0].windowStartMs!<5000);
+});

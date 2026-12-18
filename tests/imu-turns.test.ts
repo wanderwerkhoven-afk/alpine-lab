@@ -48,3 +48,31 @@ test('direction sign independently compared to GPS heading with enough good fixe
  }
  const result=headingSign(p,fixes,[run]);assert.equal(result.source,'gps-check');assert.equal(result.sign,-1);assert.ok(result.correlation!<-.9);
 });
+test('provisional projection retains raw unvalidated data, but cannot estimate a radius',()=>{
+ const candidate=projectTurnMotion({...motion,phase:'unvalidated'},undefined,true);
+ assert.equal(candidate?.provisional,true);
+ assert.equal(projectTurnMotion({...motion,phase:'placement'},undefined,true),null);
+ const result=detectImuTurns(points.map(p=>({...p,provisional:true})),speed,[run],[]);
+ assert.equal(result.turns.length,2);
+ assert.ok(result.turns.every(t=>t.provisional&&t.radiusM===null));
+ assert.ok(result.provisionalMs!>0);
+});
+test('joint yaw and G detection rejects yaw-only candidates, tolerates one brief peak, and retains raw peak',()=>{
+ assert.equal(detectImuTurns(points.map(p=>({...p,g:1,meanG:1})),speed,[run],[]).turns.length,0);
+ const peak=points.map(p=>p.t===1500?{...p,g:10,meanG:1.2}:p);
+ const result=detectImuTurns(peak,speed,[run],[]);
+ assert.equal(result.turns.length,2);
+ assert.equal(result.turns[0].peakG,10);
+ assert.ok(result.turns[0].filteredPeakG<1.3);
+});
+test('binner marks explicit discontinuity even when a short gap is less than the time threshold',()=>{
+ const b=new ImuBinner();
+ b.push(point(0,20));assert.ok(b.boundary());
+ b.push(point(40,20));assert.equal(b.flush()?.breakBefore,true);
+});
+test('same direction candidate sequence is reported, not silently deleted',()=>{
+ const result=detectImuTurns(points.map(p=>({...p,yaw:Math.abs(p.yaw)})),speed,[run],[]);
+ assert.equal(result.turns.length,2);
+ assert.equal(result.sequenceWarnings,1);
+ assert.equal(result.turns[1].sequenceWarning,true);
+});
