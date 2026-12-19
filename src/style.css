@@ -185,3 +185,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .session-card-copy strong,.session-analysis .page-title{overflow-wrap:anywhere}
 .session-card-rename label{display:grid;gap:.35rem}
 .session-card-rename input{width:100%;margin-bottom:.65rem;min-height:44px;padding:.5rem .75rem;border:1px solid var(--line);border-radius:8px;background:var(--button);color:var(--ink);font:inherit;font-size:1rem}
+
+.session-route-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem .75rem;margin:.75rem 0}
+.session-route-controls .muted{font-size:.8rem}
+.session-route-map{height:clamp(240px,55vw,420px);border:1px solid var(--line);border-radius:12px;background:var(--route-bg);isolation:isolate;z-index:0}
