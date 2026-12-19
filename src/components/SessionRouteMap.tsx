@@ -1,5 +1,5 @@
 import 'leaflet/dist/leaflet.css';
-import {activityPaths,routeColors} from '../visualization/routeActivity.ts';
+import {activityPaths,routeColors,smoothLiftPath} from '../visualization/routeActivity.ts';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import type {LatLngTuple,Map as LeafletMap} from 'leaflet';
 import type {RoutePoint} from '../analytics/session.ts';
@@ -28,7 +28,10 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
    map=L.map(host,{scrollWheelZoom:false,attributionControl:true});
    const coordinates=points.map(({lat,lon}):LatLngTuple=>[lat,lon]);
    const paths=activityPaths(points);
-   const segments=paths.map(path=>path.indices.map(i=>coordinates[i]));
+   const segments=paths.map(path=>{
+    const route=path.indices.map(i=>points[i]);
+    return (path.kind==='lift'?smoothLiftPath(route):route).map(({lat,lon}):LatLngTuple=>[lat,lon]);
+   });
    const lineOptions={lineCap:'round' as const,lineJoin:'round' as const,interactive:false};
    L.polyline(segments,{...lineOptions,color:'#fff',weight:7}).addTo(map);
    paths.forEach(({kind},i)=>{

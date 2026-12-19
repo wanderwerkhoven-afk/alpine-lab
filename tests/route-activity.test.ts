@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {activityPaths} from '../src/visualization/routeActivity.ts';
+import {activityPaths,smoothLiftPath} from '../src/visualization/routeActivity.ts';
 import type {RoutePoint} from '../src/analytics/session.ts';
 
 test('straight lift gaps keep their green path beyond ordinary interpolation',()=>{
@@ -19,4 +19,13 @@ test('held GPS positions before a lift jump do not hide the lift heading',()=>{
  const points:RoutePoint[]=[{lat:46.999,lon:13},...Array(35).fill(held),
   {lat:47.002,lon:13,breakBefore:true,liftGapCandidate:true},{lat:47.003,lon:13,activity:'lift'}];
  assert.deepEqual(activityPaths(points).find(path=>path.estimated),{kind:'lift',indices:[35,36],estimated:true});
+});
+test('lift display removes a short lateral spike while preserving ends and sustained bends',()=>{
+ const straight=Array.from({length:21},(_,i)=>({lat:47+i*.0001,lon:i===10?13.0005:13}));
+ assert.deepEqual(smoothLiftPath(straight),[straight[0],straight.at(-1)]);
+ const bend=straight.map((p,i)=>({lat:p.lat,lon:13+Math.max(0,i-10)*.0001}));
+ const smooth=smoothLiftPath(bend);
+ assert.ok(smooth.length>2);
+ assert.equal(smooth[0],bend[0]);
+ assert.equal(smooth.at(-1),bend.at(-1));
 });

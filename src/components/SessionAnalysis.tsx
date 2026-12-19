@@ -1,4 +1,4 @@
-import {activityPaths,routeColors} from '../visualization/routeActivity.ts';
+import {activityPaths,routeColors,smoothLiftPath} from '../visualization/routeActivity.ts';
 import type {LiftInterval} from '../analytics/activity.ts';
 import {SessionRouteMap} from './SessionRouteMap.tsx';
 import {KpiTrend} from './KpiTrend.tsx';
@@ -86,7 +86,12 @@ export function Route({points,compact=false,showActivity=false}:{points:RoutePoi
  x.strokeStyle=canvasColor('--route-line');x.lineWidth=compact?1.8:2.5;x.lineJoin='round';x.beginPath();projected.forEach((p,i)=>{if(!i||p.breakBefore)x.moveTo(px(p.x),py(p.y));else x.lineTo(px(p.x),py(p.y))});if(showActivity){
   for(const path of activityPaths(points)){
    x.beginPath();x.strokeStyle=routeColors[path.kind];
-   path.indices.forEach((index,i)=>{const p=projected[index];if(i===0)x.moveTo(px(p.x),py(p.y));else x.lineTo(px(p.x),py(p.y));});
+   const segment=path.indices.map(index=>points[index]);
+   const line=path.kind==='lift'?smoothLiftPath(segment):segment;
+   line.forEach((p,i)=>{
+    const xCoord=px((p.lon-refLon)*Math.cos(refLat*rad)),yCoord=py(p.lat-refLat);
+    if(i===0)x.moveTo(xCoord,yCoord);else x.lineTo(xCoord,yCoord);
+   });
    x.stroke();
   }
  }else x.stroke();x.fillStyle=showActivity?routeColors.unknown:canvasColor('--route-line');for(const p of [projected[0],projected.at(-1)!]){x.beginPath();x.arc(px(p.x),py(p.y),compact?2:4,0,Math.PI*2);x.fill();}};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,compact,showActivity]);

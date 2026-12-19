@@ -39,3 +39,34 @@ export function activityPaths(points:readonly RoutePoint[]){
  }
  return paths;
 }
+
+/** Suppress brief GPS deviations on the displayed cable line. Endpoints remain
+ * fixed so adjoining segments still meet. Preserve bends with sustained offset. */
+export function smoothLiftPath(points:readonly RoutePoint[]):readonly RoutePoint[]{
+ if(points.length<3)return points;
+ const origin=points[0],metersPerDegree=111195;
+ const lonScale=Math.max(1,metersPerDegree*Math.abs(Math.cos(origin.lat*Math.PI/180)));
+ const median=(values:number[])=>values.sort((a,b)=>a-b)[Math.floor(values.length/2)];
+ const filtered=points.map((point,i)=>{
+  const radius=Math.min(3,i,points.length-1-i);
+  if(!radius)return point;
+  const nearby=points.slice(i-radius,i+radius+1);
+  return {lat:median(nearby.map(p=>p.lat)),lon:median(nearby.map(p=>p.lon))};
+ });
+ const xy=filtered.map(p=>({x:(p.lon-origin.lon)*lonScale,y:(p.lat-origin.lat)*metersPerDegree}));
+ const keep=new Set([0,points.length-1]);
+ const spans:[number,number][]=[[0,points.length-1]];
+ while(spans.length){
+  const [start,end]=spans.pop()!,a=xy[start],b=xy[end];
+  const dx=b.x-a.x,dy=b.y-a.y,length2=dx*dx+dy*dy;
+  let maxError=7*7,split=-1;
+  for(let i=start+1;i<end;i++){
+   const x=xy[i].x-a.x,y=xy[i].y-a.y;
+   const t=length2?Math.max(0,Math.min(1,(x*dx+y*dy)/length2)):0;
+   const error=(x-t*dx)**2+(y-t*dy)**2;
+   if(error>maxError){maxError=error;split=i;}
+  }
+  if(split!==-1){keep.add(split);spans.push([start,split],[split,end]);}
+ }
+ return filtered.filter((_,i)=>keep.has(i));
+}
