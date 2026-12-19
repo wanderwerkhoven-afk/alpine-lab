@@ -83,7 +83,7 @@ export function Route({points,compact=false,showActivity=false}:{points:RoutePoi
  if(!points.length){x.fillStyle=canvasColor('--chart-text');x.font='12px system-ui';x.textAlign='center';x.fillText('Geen geldige GPS-route',w/2,h/2);return;}
  const refLat=points[0].lat,refLon=points[0].lon,rad=Math.PI/180;const projected=points.map(p=>({x:(p.lon-refLon)*Math.cos(refLat*rad),y:p.lat-refLat,breakBefore:p.breakBefore}));let minX=0,maxX=0,minY=0,maxY=0;for(const p of projected){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y)}
  const scale=Math.min((w-32)/Math.max(0.000001,maxX-minX),(h-32)/Math.max(0.000001,maxY-minY)),px=(a:number)=>w/2+(a-(minX+maxX)/2)*scale,py=(a:number)=>h/2-(a-(minY+maxY)/2)*scale;
- x.strokeStyle=canvasColor('--route-line');x.lineWidth=compact?1.8:2.5;x.lineJoin='round';x.beginPath();projected.forEach((p,i)=>{if(!i||p.breakBefore)x.moveTo(px(p.x),py(p.y));else x.lineTo(px(p.x),py(p.y))});if(showActivity){
+ x.strokeStyle=canvasColor('--route-line');x.lineWidth=compact?1.8:3.2;x.lineJoin='round';x.beginPath();projected.forEach((p,i)=>{if(!i||p.breakBefore)x.moveTo(px(p.x),py(p.y));else x.lineTo(px(p.x),py(p.y))});if(showActivity){
   for(const path of activityPaths(points)){
    x.beginPath();x.strokeStyle=routeColors[path.kind];
    const segment=path.indices.map(index=>points[index]);

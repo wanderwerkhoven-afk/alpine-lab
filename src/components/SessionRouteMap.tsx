@@ -9,7 +9,7 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
  const viewport=useRef<HTMLDialogElement>(null);
  const [expanded,setExpanded]=useState(false);
  const [enabled,setEnabled]=useState(false);
- const [winter,setWinter]=useState(false);
+ const [winter,setWinter]=useState(true);
  const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
 
  const failed=enabled&&status==='failed';
@@ -33,11 +33,11 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
     return (path.kind==='lift'?smoothLiftPath(route):route).map(({lat,lon}):LatLngTuple=>[lat,lon]);
    });
    const lineOptions={lineCap:'round' as const,lineJoin:'round' as const,interactive:false};
-   L.polyline(segments,{...lineOptions,color:'#fff',weight:7}).addTo(map);
+   L.polyline(segments,{...lineOptions,color:'#fff',weight:8}).addTo(map);
    paths.forEach(({kind},i)=>{
     const segment=segments[i],color=routeColors[kind];
     if(segment.length===1)L.circleMarker(segment[0],{radius:3,color:'#fff',weight:1,fillColor:color,fillOpacity:1,interactive:false}).addTo(map!);
-    else L.polyline(segment,{...lineOptions,color,weight:4}).addTo(map!);
+    else L.polyline(segment,{...lineOptions,color,weight:5}).addTo(map!);
    });
    map.fitBounds(L.latLngBounds(coordinates),{padding:[24,24],maxZoom:16});
    let loaded=false;
