@@ -24,6 +24,19 @@ async function write(store:string,run:(s:IDBObjectStore)=>void):Promise<void>{
  });
 }
 export async function saveSession(s:Session){await write('sessions',o=>o.put(s));}
+export async function renameSession(id:string,name:string){
+ const trimmed=name.trim();
+ await write('sessions',store=>{
+  const request=store.get(id);
+  request.onsuccess=()=>{
+   const session:Session|undefined=request.result;
+   if(!session){store.transaction.abort();return;}
+   if(trimmed)session.name=trimmed;
+   else delete session.name;
+   store.put(session);
+  };
+ });
+}
 export async function appendSamples(items:Sample[]){if(items.length) await write('samples',o=>{for(const s of items)o.add(s);});}
 async function query<T>(store:string,select:(o:IDBObjectStore)=>IDBRequest<T>):Promise<T>{
  const d=await db();return new Promise((resolve,reject)=>{
