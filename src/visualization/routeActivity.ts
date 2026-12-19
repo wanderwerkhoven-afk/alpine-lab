@@ -29,7 +29,7 @@ export function activityPaths(points:readonly RoutePoint[]){
   const liftGap=p.liftGapCandidate&&straightLiftGap(points,i);
   if(i>0&&(p.estimatedBefore||liftGap)){
    const before=points[i-1].activity,after=points[i+1]?.breakBefore?undefined:points[i+1]?.activity;
-   paths.push({kind:liftGap?'lift':before&&before===after?before:'unknown',indices:[i-1,i],estimated:true});
+   paths.push({kind:liftGap?'lift':p.activity??(before&&before===after?before:'unknown'),indices:[i-1,i],estimated:true});
    continue;
   }
   const kind=p.activity??'unknown';

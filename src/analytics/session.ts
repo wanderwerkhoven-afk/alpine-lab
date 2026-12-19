@@ -116,6 +116,23 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
    if(!a.route[i].breakBefore&&interval&&start>=interval.start&&end<=interval.end)a.route[i].activity=kind;
   }
  }
+ // Carry the map color through brief joins between classified ski edges.
+ // These joins contribute no additional ski time or measured distance.
+ let skiEdge=-1;
+ for(let i=1;i<a.route.length;i++){
+  const point=a.route[i];
+  if((point.breakBefore&&!point.estimatedBefore)||point.activity==='lift')skiEdge=-1;
+  if(point.activity!=='ski')continue;
+  if(skiEdge>=0&&i>skiEdge+1){
+   const seconds=(routeTimes[i-1]-routeTimes[skiEdge])/1000;
+   const start=a.route[skiEdge],end=a.route[i-1];
+   const meters=haversine({latitude:start.lat,longitude:start.lon},{latitude:end.lat,longitude:end.lon});
+   if(seconds>0&&seconds<=20&&meters>=seconds*.5){
+    for(let j=skiEdge+1;j<i;j++)a.route[j].activity='ski';
+   }
+  }
+  skiEdge=i;
+ }
  a.turnAnalysis=detectGpsTurns(turnFixes);
  const lastImu=binner.flush();if(lastImu)imuPoints.push(lastImu);
  imuPoints.sort((a,b)=>a.t-b.t);
