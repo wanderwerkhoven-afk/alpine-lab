@@ -65,3 +65,11 @@ test('short moving connectors join ski intervals only inside a single descent',(
  const outside=activityDuration(rows,60000,[{...run,endMs:25000},{...run,startMs:25000}]);
  assert.ok(outside.skiIntervals.every(interval=>interval.end<=25000||interval.start>=25000));
 });
+test('a gradual traverse is skiing even without a detected descent boundary',()=>{
+ const rows=section(0,120,2200,-.35,1.8);
+ const a=activityDuration(rows,120000,[]);
+ assert.ok(a.skiMs>=90000);
+ assert.equal(a.liftMs,0);
+ assert.equal(activityDuration(section(0,120,2200,0,1.8),120000,[]).skiMs,0);
+ assert.equal(activityDuration(section(0,120,2200,-.35,null),120000,[]).skiMs,0);
+});

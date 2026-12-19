@@ -44,6 +44,30 @@ function extendLiftIntervals(fixes:readonly ActivityFix[],lift:boolean[]){
  }
 }
 
+// A gradual traverse can lose little height in a short GPS window.
+function gradualDescent(fixes:readonly ActivityFix[],lift:readonly boolean[]){
+ const downhill=Array<boolean>(lift.length).fill(false);
+ let start=0;
+ while(start<lift.length){
+  if(lift[start]){start++;continue;}
+  let end=start;
+  while(end<lift.length&&!lift[end])end++;
+  let left=start,right=start;
+  for(let i=start;i<end;i++){
+   const midpoint=(fixes[i].t+fixes[i+1].t)/2;
+   while(left<i&&fixes[left].t<midpoint-45000)left++;
+   while(right<end&&fixes[right+1].t<=midpoint+45000)right++;
+   const from=fixes[left],to=fixes[right],dt=to.t-from.t;
+   if(dt>=30000&&from.altitude!==null&&to.altitude!==null){
+    const drop=from.altitude-to.altitude;
+    downhill[i]=drop>=20&&drop/(dt/1000)>=.2;
+   }
+  }
+  start=end;
+ }
+ return downhill;
+}
+
 export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,runs:readonly SkiRun[]):ActivityDuration{
  const total=Number.isFinite(elapsedMs)?Math.max(0,elapsedMs):0;
  const a:ActivityDuration={skiMs:0,liftMs:0,stillMs:0,unknownMs:total,liftIntervals:[],skiIntervals:[]};
@@ -109,6 +133,7 @@ export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,r
    falling[i]=p.altitude!==null&&q.altitude!==null&&fall;
   }
   extendLiftIntervals(g,lift);
+  const gradual=gradualDescent(g,lift);
   let skiAnchor:SkiRun|null=null;
   let connectorStart:number|null=null;
   const addSki=(start:number,end:number)=>{
@@ -123,7 +148,8 @@ export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,r
    const run=runs[runIndex],inRun=!!run&&run.startMs<=mid&&run.endMs>=mid;
    const speed=p.speed!==null&&q.speed!==null?(p.speed+q.speed)/2:null;
    const withinRun=inRun&&p.t>=run.startMs&&q.t<=run.endMs;
-   if(!lift[i]&&!rest.has(i)&&speed!==null&&speed>=2.5&&(inRun||falling[i])){
+   if(!lift[i]&&!rest.has(i)&&speed!==null&&(speed>=2.5&&(inRun||falling[i])||speed>=1.2&&gradual[i]&&
+      p.altitude!==null&&q.altitude!==null&&q.altitude-p.altitude<=2)){
     if(withinRun&&skiAnchor===run&&connectorStart!==null&&p.t-connectorStart<=MAX_SKI_CONNECTOR_MS){
      addSki(connectorStart,p.t);
     }
