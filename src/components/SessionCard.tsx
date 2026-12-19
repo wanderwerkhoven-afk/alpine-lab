@@ -1,11 +1,12 @@
-import {useEffect,useState} from 'react';
-import {analyzeSession,type Analysis} from '../analytics/session.ts';
+import {useState} from 'react';
+import type {SessionSummary} from '../storage/analysisCache.ts';
 import type {Session} from '../sensors/types.ts';
-import {samplesForAnalysis} from '../storage/db.ts';
 import {Route} from './SessionAnalysis.tsx';
 
 type Props={
  session:Session;
+ summary?:SessionSummary;
+ failed?:boolean;
  busy:boolean;
  current:boolean;
  recording:boolean;
@@ -19,22 +20,9 @@ function reading(value:number|null|undefined,digits:number){
  return value==null?'—':value.toLocaleString('nl-NL',{maximumFractionDigits:digits});
 }
 
-export function SessionCard({session,busy,current,recording,onOpen,onExport,onRemove,onRename}:Props){
- const [analysis,setAnalysis]=useState<Analysis|null>(null);
+export function SessionCard({session,busy,current,recording,onOpen,onExport,onRemove,onRename,summary:analysis,failed=false}:Props){
  const [draft,setDraft]=useState<string|null>(null);
- const [failed,setFailed]=useState(false);
- const {id,gpsEnabled,status,startedAt,endedAt}=session;
-
- useEffect(()=>{
-  setAnalysis(null);
-  setFailed(false);
-  if(current||!gpsEnabled)return;
-  let cancelled=false;
-  void samplesForAnalysis(id).then(({rows,count})=>{
-   if(!cancelled)setAnalysis(analyzeSession(session,rows,count));
-  }).catch(()=>{if(!cancelled)setFailed(true);});
-  return()=>{cancelled=true;};
- },[id,gpsEnabled,status,startedAt,endedAt,current]);
+ const {gpsEnabled,status,startedAt}=session;
 
  const date=new Date(startedAt);
  const heading=date.toLocaleDateString('nl-NL',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
@@ -48,7 +36,7 @@ export function SessionCard({session,busy,current,recording,onOpen,onExport,onRe
  return <article className="session-card">
   <button type="button" className="session-card-open" disabled={busy||recording} onClick={onOpen} aria-label={'Open analyse van '+(session.name?session.name+' · ':'')+heading+' om '+start}>
    <span className="session-card-preview">
-    {!current&&analysis?.route.length?<Route points={analysis.route} compact/>:<span>{current?'Sessie loopt':failed?'Route niet geladen':gpsEnabled&&!analysis?'Route laden…':'Geen GPS-route'}</span>}
+    {!current&&analysis?.route.length?<Route points={analysis.route} compact/>:<span>{current?'Sessie loopt':failed?'Route niet geladen':gpsEnabled&&!analysis?(status==='stopped'||status==='interrupted'?'Eenmalig berekenen…':'Niet afgerond'):'Geen GPS-route'}</span>}
    </span>
    <span className="session-card-copy">
     <strong>{session.name||heading}</strong>

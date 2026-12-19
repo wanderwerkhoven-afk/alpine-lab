@@ -7,8 +7,8 @@ import {ChartInspector} from './ChartInspector.tsx';
 import {curveValue,nearestObservation} from '../visualization/chartSelection.ts';
 import {canvasColor,watchCanvasTheme} from '../theme/canvas.ts';
 import type {Session} from '../sensors/types.ts';
-import {analyzeSession,type Analysis,type PlotPoint,type RoutePoint} from '../analytics/session.ts';
-import {samplesForAnalysis} from '../storage/db.ts';
+import {type Analysis,type PlotPoint,type RoutePoint} from '../analytics/session.ts';
+import {getSessionAnalysis} from '../storage/db.ts';
 import {runSpeedDetails} from '../analytics/runDetails.ts';
 import type {SkiRun} from '../analytics/runs.ts';
 import {compactTrend} from '../visualization/kpiTrends.ts';
@@ -133,7 +133,7 @@ export function LatestSessionSummary({session}:{session:Session}){
  const [a,setA]=useState<Analysis|null>(null),[error,setError]=useState(false),[selected,setSelected]=useState<number|null>(null);
  const overviewRef=useRef<HTMLDivElement>(null);
  const clear=()=>{setSelected(null);overviewRef.current?.scrollIntoView({block:"start"});};
- useEffect(()=>{let mounted=true;setA(null);setError(false);void samplesForAnalysis(session.id).then(({rows,count})=>{if(mounted)setA(analyzeSession(session,rows,count))}).catch(()=>{if(mounted)setError(true)});return()=>{mounted=false}},[session.id]);
+ useEffect(()=>{let mounted=true;setA(null);setError(false);void getSessionAnalysis(session).then(value=>{if(mounted)setA(value)}).catch(()=>{if(mounted)setError(true)});return()=>{mounted=false}},[session.id]);
  if(error)return <p role="alert">Meetgegevens konden niet worden gelezen.</p>;
  if(!a)return <p>Meetgegevens laden…</p>;
  return <><Route points={a.route}/><div ref={overviewRef}><SummaryTiles a={a} compact selected={selected} onSelect={i=>selected===i?clear():setSelected(i)}/></div>{selected!==null&&<RunDetail a={a} session={session} index={selected} onScopeChange={i=>i===null?clear():setSelected(i)} />}</>;
@@ -177,7 +177,7 @@ function TurnAnalysis({a,session}:{a:Analysis;session:Session}){
 }
 export function SessionAnalysis({session,close,resume,busy=false}:{session:Session;close:()=>void;resume?:()=>void;busy?:boolean}){
  const [analysis,setAnalysis]=useState<Analysis|null>(null),[error,setError]=useState(''),[tab,setTab]=useState<'overview'|'runs'|'turns'|'jumps'>('overview'),[runIndex,setRunIndex]=useState<number|null>(null);
- useEffect(()=>{let mounted=true;setAnalysis(null);setError('');setTab('overview');setRunIndex(null);void samplesForAnalysis(session.id).then(({rows,count})=>{if(mounted)setAnalysis(analyzeSession(session,rows,count))}).catch(e=>{if(mounted)setError(String(e))});return()=>{mounted=false}},[session.id]);
+ useEffect(()=>{let mounted=true;setAnalysis(null);setError('');setTab('overview');setRunIndex(null);void getSessionAnalysis(session).then(value=>{if(mounted)setAnalysis(value)}).catch(e=>{if(mounted)setError(String(e))});return()=>{mounted=false}},[session.id]);
  const tabsRef=useRef<HTMLDivElement>(null),speedRef=useRef<HTMLElement>(null),returnToSpeed=useRef(false);
  useEffect(()=>{if(returnToSpeed.current&&runIndex===null&&tab==='overview'){returnToSpeed.current=false;speedRef.current?.scrollIntoView({block:'start'});}},[runIndex,tab]);
  const changeScope=(i:number|null)=>{if(i===null){returnToSpeed.current=true;setRunIndex(null);setTab('overview');}else setRunIndex(i);};

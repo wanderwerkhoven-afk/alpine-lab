@@ -60,3 +60,9 @@ TypeScript/JavaScript, browser DeviceMotion/DeviceOrientation/Geolocation, Index
 - Opeenvolgende kandidaten in dezelfde richting worden gemarkeerd voor controle; ze worden niet automatisch geforceerd of samengevoegd. Drempels zijn gekalibreerd op twee afdalingen met handmatige totaaltellingen; onafhankelijke event- en richtingsvalidatie ontbreekt.
 - G-belastingsgrafiek gebruikt 2 Hz-laagdoorlaat; bochtsignalen tonen afzonderlijke 180 ms filtering. GPS-snelheid en hoogte blijven op de eerder ingevoerde visuele profielmethodes; geen statistische reconstructie over gaten.
 - Pauzeren gebeurt direct na bevestiging; optionele reden (keuzelijst of eigen tekst) wordt lokaal als marker aan het pauzebegin gekoppeld en in de analyse getoond.
+
+## Lokale analysecache
+- Bij afronden worden ruwe monsters eerst opgeslagen. Daarna worden de afgeleide KPI's, routepreview en volledige analyse (incl. grafiekreeksen en bochten) in afzonderlijke IndexedDB-stores bewaard.
+- Het overzicht leest uitsluitend kleine samenvattingen; detailanalyse leest de opgeslagen analyse. Oudere afgesloten sessies worden eenmalig na elkaar opgebouwd wanneer geen opname loopt.
+- Caches zijn afgeleid en wegwerpbaar: versienummer verhogen bij wijzigingen in het analysemodel. Nieuwe monsters, statuswijzigingen en verwijderen maken de cache ongeldig. Een sessienaam wijzigen verandert geen analyse.
+- Meetrecords en exports blijven de bron; quota-/cachefouten mogen het opslaan van ruwe gegevens niet onmogelijk maken. Actieve/gepauzeerde sessies gebruiken geen definitieve analysecache.
