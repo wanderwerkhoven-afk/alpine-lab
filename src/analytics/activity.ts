@@ -24,8 +24,8 @@ function extendLiftIntervals(fixes:readonly ActivityFix[],lift:boolean[]){
   const tolerance=Math.max(.65,first*.2);
   let end=start;
   // A brief speed dropout or outlier only belongs to the block if the
-  // measured cruising speed returns within eight seconds.
-  for(let i=start+1;i<fixes.length&&fixes[i].t-fixes[end].t<=8000;i++){
+  // measured cruising speed returns within sixteen seconds.
+  for(let i=start+1;i<fixes.length&&fixes[i].t-fixes[end].t<=16000;i++){
    const speed=fixes[i].speed;
    if(speed!==null&&speed>=.8&&Math.abs(speed-first)<=tolerance)end=i;
   }
