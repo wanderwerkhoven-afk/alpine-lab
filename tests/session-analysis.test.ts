@@ -14,3 +14,15 @@ test('pause reason markers update the active pause and never invent a reason',()
  assert.deepEqual(a.pauseReasons,[{t:1000,reason:'Lunchpauze'}]);
  assert.equal(a.pausedMs,5000);
 });
+test('short GPS gaps get a visual bridge while pauses and longer gaps stay open',()=>{
+ const rows:Sample[]=[pos(0,47,2100),pos(17000,47.001,2080),
+  {kind:'marker',sessionId:'test',timestampMs:19000,elapsedMs:18000,label:'pause'},
+  {kind:'marker',sessionId:'test',timestampMs:23000,elapsedMs:22000,label:'resume'},
+  pos(24000,47.002,2070),pos(45000,47.003,2060)];
+ const a=analyzeSession({...session,endedAt:46000},rows);
+ assert.equal(a.route[1].estimatedBefore,true);
+ assert.equal(a.route[1].breakBefore,true);
+ assert.equal(a.route[2].estimatedBefore,undefined);
+ assert.equal(a.route[3].estimatedBefore,undefined);
+ assert.equal(a.distanceM,null);
+});

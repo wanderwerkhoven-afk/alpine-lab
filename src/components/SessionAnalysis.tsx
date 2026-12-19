@@ -90,7 +90,7 @@ export function Route({points,compact=false,showActivity=false}:{points:RoutePoi
    x.stroke();
   }
  }else x.stroke();x.fillStyle=showActivity?routeColors.unknown:canvasColor('--route-line');for(const p of [projected[0],projected.at(-1)!]){x.beginPath();x.arc(px(p.x),py(p.y),compact?2:4,0,Math.PI*2);x.fill();}};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,compact,showActivity]);
- return <canvas className="route-canvas" role="img" aria-label="Lokale GPS-route zonder kaartondergrond; onderbrekingen niet verbonden" ref={ref}/>;
+ return <canvas className="route-canvas" role="img" aria-label={showActivity?'Lokale GPS-route met lift- en skistukken':'Lokale GPS-route zonder kaartondergrond'} ref={ref}/>;
 }
 const shortDuration=(ms:number)=>{
  const s=Math.floor(Math.max(0,ms)/1000),h=Math.floor(s/3600),m=Math.floor(s/60)%60;
