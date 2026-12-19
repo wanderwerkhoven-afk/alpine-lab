@@ -29,3 +29,15 @@ test('lift display removes a short lateral spike while preserving ends and susta
  assert.equal(smooth[0],bend[0]);
  assert.equal(smooth.at(-1),bend.at(-1));
 });
+test('grey edges on the same cable inherit lift color without joining a detour',()=>{
+ const points:RoutePoint[]=[{lat:47,lon:13},{lat:47.001,lon:13,activity:'lift'},
+  {lat:47.002,lon:13,estimatedBefore:true,breakBefore:true},{lat:47.003,lon:13},
+  {lat:47.004,lon:13,activity:'lift'}];
+ const kinds=()=>activityPaths(points).filter(path=>path.indices.length>1).map(path=>path.kind);
+ assert.ok(kinds().every(kind=>kind==='lift'));
+ points[2].lon=13.001;
+ assert.ok(kinds().includes('unknown'));
+ points[2].lon=13;
+ points[2].estimatedBefore=false;
+ assert.ok(kinds().includes('unknown'));
+});
