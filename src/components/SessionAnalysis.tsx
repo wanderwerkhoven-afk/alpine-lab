@@ -57,14 +57,14 @@ function Plot({points,unit,color='--chart-primary',label,smooth=false,height=fal
   const p=nearestObservation(points,at,tolerance);return p?{t:p.t,value:p.y,vertical:(max-p.y)/(max-min)}:{t:at,value:null};
  }}><canvas className="analysis-chart" role="img" aria-label={label+'; tijd sinds start'+(smooth||height?'; vloeiend geïnterpoleerd tussen eerste en laatste meting, lichte zones markeren meetgaten'+(smooth?' of bronwissels':''):'; onderbrekingen niet verbonden')} ref={ref}/></ChartInspector>;
 }
-export function Route({points}:{points:RoutePoint[]}){
+export function Route({points,compact=false}:{points:RoutePoint[];compact?:boolean}){
  const ref=useRef<HTMLCanvasElement>(null);
  useEffect(()=>{const c=ref.current;if(!c)return;const paint=()=>{const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;const dpr=window.devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;const x=c.getContext('2d');if(!x)return;x.scale(dpr,dpr);x.fillStyle=canvasColor('--route-bg');x.fillRect(0,0,w,h);
- x.strokeStyle=canvasColor('--route-grid');for(let a=0;a<w;a+=24){x.beginPath();x.moveTo(a,0);x.lineTo(a,h);x.stroke()}for(let a=0;a<h;a+=24){x.beginPath();x.moveTo(0,a);x.lineTo(w,a);x.stroke()}
+ if(!compact){x.strokeStyle=canvasColor('--route-grid');for(let a=0;a<w;a+=24){x.beginPath();x.moveTo(a,0);x.lineTo(a,h);x.stroke()}for(let a=0;a<h;a+=24){x.beginPath();x.moveTo(0,a);x.lineTo(w,a);x.stroke()}}
  if(!points.length){x.fillStyle=canvasColor('--chart-text');x.font='12px system-ui';x.textAlign='center';x.fillText('Geen geldige GPS-route',w/2,h/2);return;}
  const refLat=points[0].lat,refLon=points[0].lon,rad=Math.PI/180;const projected=points.map(p=>({x:(p.lon-refLon)*Math.cos(refLat*rad),y:p.lat-refLat,breakBefore:p.breakBefore}));let minX=0,maxX=0,minY=0,maxY=0;for(const p of projected){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y)}
  const scale=Math.min((w-32)/Math.max(0.000001,maxX-minX),(h-32)/Math.max(0.000001,maxY-minY)),px=(a:number)=>w/2+(a-(minX+maxX)/2)*scale,py=(a:number)=>h/2-(a-(minY+maxY)/2)*scale;
- x.strokeStyle=canvasColor('--route-line');x.lineWidth=2.5;x.lineJoin='round';x.beginPath();projected.forEach((p,i)=>{if(!i||p.breakBefore)x.moveTo(px(p.x),py(p.y));else x.lineTo(px(p.x),py(p.y))});x.stroke();x.fillStyle=canvasColor('--route-line');for(const p of [projected[0],projected.at(-1)!]){x.beginPath();x.arc(px(p.x),py(p.y),4,0,Math.PI*2);x.fill();}};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points]);
+ x.strokeStyle=canvasColor('--route-line');x.lineWidth=compact?1.8:2.5;x.lineJoin='round';x.beginPath();projected.forEach((p,i)=>{if(!i||p.breakBefore)x.moveTo(px(p.x),py(p.y));else x.lineTo(px(p.x),py(p.y))});x.stroke();x.fillStyle=canvasColor('--route-line');for(const p of [projected[0],projected.at(-1)!]){x.beginPath();x.arc(px(p.x),py(p.y),compact?2:4,0,Math.PI*2);x.fill();}};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,compact]);
  return <canvas className="route-canvas" role="img" aria-label="Lokale GPS-route zonder kaartondergrond; onderbrekingen niet verbonden" ref={ref}/>;
 }
 const shortDuration=(ms:number)=>{

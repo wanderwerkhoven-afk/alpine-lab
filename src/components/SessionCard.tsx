@@ -48,13 +48,13 @@ export function SessionCard({session,busy,current,recording,onOpen,onExport,onRe
  return <article className="session-card">
   <button type="button" className="session-card-open" disabled={busy||recording} onClick={onOpen} aria-label={'Open analyse van '+(session.name?session.name+' · ':'')+heading+' om '+start}>
    <span className="session-card-preview">
-    {!current&&analysis?.route.length?<Route points={analysis.route}/>:<span>{current?'Sessie loopt':failed?'Route niet geladen':gpsEnabled&&!analysis?'Route laden…':'Geen GPS-route'}</span>}
+    {!current&&analysis?.route.length?<Route points={analysis.route} compact/>:<span>{current?'Sessie loopt':failed?'Route niet geladen':gpsEnabled&&!analysis?'Route laden…':'Geen GPS-route'}</span>}
    </span>
    <span className="session-card-copy">
     <strong>{session.name||heading}</strong>
     <span className="session-card-meta">{session.name?heading+' · ':''}{start} · {state}</span>
    </span>
-   <span className="session-card-arrow" aria-hidden="true">→</span>
+   <span className="session-card-arrow" aria-hidden="true">›</span>
    <span className="session-card-metrics">
     {metrics.map(({label,value,unit,digits})=><span key={label}>
      <span className="session-card-value">{reading(value,digits)}{value!=null&&<small> {unit}</small>}</span>
@@ -63,7 +63,7 @@ export function SessionCard({session,busy,current,recording,onOpen,onExport,onRe
    </span>
   </button>
   <details className="session-card-tools">
-   <summary aria-label={'Opties voor '+heading+' om '+start}>Opties</summary>
+   <summary aria-label={'Opties voor '+heading+' om '+start}>⋯</summary>
    {draft!==null&&<form className="session-card-rename" onSubmit={async event=>{
     event.preventDefault();
     if(await onRename(draft))setDraft(null);
