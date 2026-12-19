@@ -29,13 +29,37 @@ function straightLiftGap(points:readonly RoutePoint[],i:number,end=i){
  return true;
 }
 
+function liftStationJoin(points:readonly RoutePoint[],start:number,end:number){
+ const entry=points[start-1],exit=points[end-1],next=points[end];
+ if(next?.activity!=='lift'||next.breakBefore||entry.elapsedMs===undefined||exit.elapsedMs===undefined)return false;
+ const duration=exit.elapsedMs-entry.elapsedMs;
+ if(duration<8000||duration>150000||end-start<3)return false;
+ const lonScale=111195*Math.cos(entry.lat*Math.PI/180);
+ const offset=(point:RoutePoint)=>[(point.lon-entry.lon)*lonScale,(point.lat-entry.lat)*111195];
+ const localEnd=exit.liftGapCandidate?end-1:end;
+ if(localEnd-start<3)return false;
+ for(let i=start;i<localEnd;i++){
+  if(Math.hypot(...offset(points[i]))>65)return false;
+ }
+ // Compare the approaches over several fixes, allowing a bend inside the station.
+ let approach=start-1,departure=end;
+ while(approach>0&&start-approach<30&&points[approach].activity==='lift'&&!points[approach].breakBefore&&Math.hypot(...offset(points[approach]))<20)approach--;
+ while(departure+1<points.length&&departure-end<30&&points[departure+1].activity==='lift'&&!points[departure+1].breakBefore&&
+  Math.hypot((points[departure].lon-exit.lon)*lonScale,(points[departure].lat-exit.lat)*111195)<20)departure++;
+ const [ax,ay]=offset(points[approach]),[dx,dy]=offset(points[departure]),[ex,ey]=offset(exit);
+ const outbound=exit.liftGapCandidate?[ex,ey]:[dx-ex,dy-ey];
+ const [ox,oy]=outbound;
+ const inboundLength=Math.hypot(ax,ay),outboundLength=Math.hypot(ox,oy);
+ return inboundLength>=8&&outboundLength>=8&&(-ax*ox-ay*oy)/(inboundLength*outboundLength)>=.35;
+}
+
 export function activityPaths(points:readonly RoutePoint[]){
  const liftJoins=new Set<number>();
  for(let i=1;i<points.length-1;i++){
   if(points[i-1].activity!=='lift'||points[i].activity)continue;
   let end=i;
   while(end<points.length&&!points[end].activity&&(!points[end].breakBefore||points[end].estimatedBefore||points[end].liftGapCandidate))end++;
-  if(end>i&&straightLiftGap(points,i,end-1)){
+  if(end>i&&(straightLiftGap(points,i,end-1)||liftStationJoin(points,i,end))){
    for(let j=i;j<end;j++)liftJoins.add(j);
   }
   i=Math.max(i,end-1);

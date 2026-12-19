@@ -52,3 +52,19 @@ test('a held position with unclassified fixes can precede a gap on a continuous 
  assert.deepEqual(activityPaths([...grey,jump,after]).find(p=>p.estimated)?.kind,'lift');
  assert.equal(activityPaths([...grey,{...jump,liftGapCandidate:false},after]).some(p=>p.estimated),false);
 });
+test('a slow mid-station join stays green through a turn and a GPS position jump',()=>{
+ const points:RoutePoint[]=[
+  {lat:46.9997,lon:13,elapsedMs:0},
+  {lat:47,lon:13,elapsedMs:5000,activity:'lift'},
+  {lat:47.00002,lon:13,elapsedMs:15000},
+  {lat:47.00002,lon:13,elapsedMs:35000},
+  {lat:47.00002,lon:13.00005,elapsedMs:55000},
+  {lat:47.0006,lon:13.001,elapsedMs:57000,liftGapCandidate:true,breakBefore:true},
+  {lat:47.0007,lon:13.0012,elapsedMs:58000,activity:'lift'},
+ ];
+ const paths=()=>activityPaths(points).filter(path=>path.indices.length>1);
+ assert.ok(paths().every(path=>path.kind==='lift'));
+ points[5].liftGapCandidate=false;
+ assert.equal(paths().some(path=>path.estimated),false);
+ assert.ok(paths().some(path=>path.kind==='unknown'));
+});
