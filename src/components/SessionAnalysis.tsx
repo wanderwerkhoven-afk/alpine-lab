@@ -164,16 +164,27 @@ function RunsAnalysis({a,session,index,onSelect,onScopeChange}:{a:Analysis;sessi
  <p className="hint">Een afdaling is een netto daling van minstens 40 m, 150 m gemeten afstand, 30 s duur en 100 m bij minstens 3 m/s, afgesloten door een aanhoudende stijging of het beëindigen van de opname. Korte stops splitsen de afdaling niet.</p></section>{index!==null&&<RunDetail a={a} session={session} index={index} onScopeChange={onScopeChange}/>}</>;
 }
 const SHORT_TURN_LIMIT_MS=1500;
+const SHORT_TURN_LIMIT_M=15;
 function TurnDurationRing({turns}:{turns:Analysis['imuTurns']['turns']}){
- const eligible=turns.filter(turn=>!turn.provisional&&!turn.sequenceWarning&&Number.isFinite(turn.durationMs)&&turn.durationMs>0);
- const limit=f(SHORT_TURN_LIMIT_MS/1000);
- const short=eligible.filter(turn=>turn.durationMs<SHORT_TURN_LIMIT_MS).length;
+ const [mode,setMode]=useState<'duration'|'distance'>('duration');
+ const byDistance=mode==='distance';
+ const threshold=byDistance?SHORT_TURN_LIMIT_M:SHORT_TURN_LIMIT_MS;
+ const limit=byDistance?f(threshold,0)+' m':f(threshold/1000)+' s';
+ const eligible=turns.flatMap(turn=>{
+  const value=byDistance?turn.distanceM:turn.durationMs;
+  return !turn.provisional&&!turn.sequenceWarning&&value!=null&&Number.isFinite(value)&&value>0?[value]:[];
+ });
+ const short=eligible.filter(value=>value<threshold).length;
  const long=eligible.length-short;
  const share=eligible.length?100*short/eligible.length:0;
  const shortPercent=Math.round(share);
  const longPercent=100-shortPercent;
  return <section className="turn-duration">
   <h3>Korte en lange bochten</h3>
+  <div className="turn-filters turn-duration-modes" role="group" aria-label="Bochten indelen">
+   <button type="button" className={byDistance?'':'chosen'} aria-pressed={!byDistance} onClick={()=>setMode('duration')}>Op duur</button>
+   <button type="button" className={byDistance?'chosen':''} aria-pressed={byDistance} onClick={()=>setMode('distance')}>Op afstand</button>
+  </div>
   {eligible.length?<div className="turn-duration-ring" role="img"
    aria-label={shortPercent+' procent korte bochten, '+longPercent+' procent lange bochten. '+eligible.length+' bochten.'}
    style={{background:`conic-gradient(var(--chart-secondary) 0% ${share}%, var(--chart-primary) ${share}% 100%)`}}>
@@ -182,7 +193,7 @@ function TurnDurationRing({turns}:{turns:Analysis['imuTurns']['turns']}){
     <span><strong>{longPercent}%</strong> Lang</span>
    </div>
   </div>:<p className="hint">Geen bruikbare bochten voor deze verdeling.</p>}
-  <p className="hint">Voorlopige grens · korter dan {limit} s is kort, vanaf {limit} s is lang. {eligible.length} van {turns.length} bochtschattingen tellen mee. Voorlopige bochten en bochten met een waarschuwing voor de volgorde vallen buiten de verdeling.</p>
+  <p className="hint">Voorlopige grens · onder {limit} is kort, vanaf {limit} is lang. {eligible.length} van {turns.length} bochtschattingen tellen mee. {byDistance&&' De afstand wordt geschat bij minstens 70% snelheidsdekking.'}</p>
  </section>;
 }
 function TurnAnalysis({a,session}:{a:Analysis;session:Session}){
@@ -211,7 +222,7 @@ function TurnAnalysis({a,session}:{a:Analysis;session:Session}){
  <p className="hint">Bochtdetectie via gefilterde verticale telefoonrotatie en afwijking van 1 g, alleen binnen afdalingen. Ruwe G-pieken blijven bewaard. Radius is horizontaal geschat uit snelheid en rotatiesnelheid, niet de gemeten ski-radius. Telefoonhantering kan nog tot afwijkingen leiden.</p>
  </section>{imu.available&&imu.signals&&<section className="panel"><h2>Bochtsignalen</h2><p className="hint">Laagdoorlaat 180 ms na aggregatie over 50 ms; meetgaten blijven open. Beide grafieken gebruiken dezelfde tijdas.</p><h3>Verticale gyroscoop</h3><Plot points={imu.signals.yaw.filter(p=>run<0||p.t>=a.runAnalysis.runs[run].startMs&&p.t<=a.runAnalysis.runs[run].endMs)} label="Verticale gyroscoop · gefilterd" unit="°/s"/><h3>G-belasting</h3><Plot points={imu.signals.g.filter(p=>run<0||p.t>=a.runAnalysis.runs[run].startMs&&p.t<=a.runAnalysis.runs[run].endMs)} label="Totale specifieke kracht · gefilterd" unit="g"/></section>}{imu.available&&<section className="panel"><div className="section-title"><h2>Individuele bochten</h2><span className="muted">{list.length}</span></div>
  <div className="turn-filters">{(['all','left','right'] as const).map(s=><button key={s} aria-pressed={side===s} className={side===s?'chosen':''} onClick={()=>{setSide(s);change()}}>{s==='all'?'Alle':s==='left'?'↰ Links':'Rechts ↱'}</button>)}</div>
- {detail&&<div ref={detailRef} className="panel turn-detail"><div className="section-title"><h3>{detail.direction==='left'?'↰ Linkerbocht':'Rechterbocht ↱'}</h3><button className="text-button" onClick={()=>setSelected(null)}>Sluiten ×</button></div><p>Afdaling {detail.runIndex+1} · {clock(detail.startMs)} · {f(detail.durationMs/1000,1)} s</p><div className="metrics"><Tile name="Radius · schatting" value={f(detail.radiusM,1)} unit="m"/><Tile name="Snelheid · schatting" value={f(detail.speedKmh,1)} unit="km/h"/><Tile name="Rotatiehoek telefoon" value={f(detail.angleDeg,0)} unit="°"/><Tile name="G-piek · gefilterd" value={f(detail.filteredPeakG,2)} unit="g"/><Tile name="G-piek · ruw" value={f(detail.peakG,2)} unit="g"/><Tile name="Gem. horizontale versnelling telefoon" value={f(detail.horizontalG,2)} unit="g"/></div><p className="hint">{detail.provisional?"Voorlopig: rustkalibratie ontbreekt. ":""}{detail.sequenceWarning?"Opeenvolgende zelfde richting. ":""}Snelheidsdekking: {Math.round(detail.speedCoverage*100)}% · {detail.quality==='imu-only'?'Lagere zekerheid: onvoldoende snelheidsbevestiging.':'Ondersteund door snelheidsmetingen.'}{detail.radiusM===null?' Radius niet betrouwbaar genoeg om te tonen.':''}</p></div>}
+ {detail&&<div ref={detailRef} className="panel turn-detail"><div className="section-title"><h3>{detail.direction==='left'?'↰ Linkerbocht':'Rechterbocht ↱'}</h3><button className="text-button" onClick={()=>setSelected(null)}>Sluiten ×</button></div><p>Afdaling {detail.runIndex+1} · {clock(detail.startMs)} · {f(detail.durationMs/1000,1)} s</p><div className="metrics"><Tile name="Radius · schatting" value={f(detail.radiusM,1)} unit="m"/><Tile name="Bochtafstand · schatting" value={f(detail.distanceM??null,1)} unit="m"/><Tile name="Snelheid · schatting" value={f(detail.speedKmh,1)} unit="km/h"/><Tile name="Rotatiehoek telefoon" value={f(detail.angleDeg,0)} unit="°"/><Tile name="G-piek · gefilterd" value={f(detail.filteredPeakG,2)} unit="g"/><Tile name="G-piek · ruw" value={f(detail.peakG,2)} unit="g"/><Tile name="Gem. horizontale versnelling telefoon" value={f(detail.horizontalG,2)} unit="g"/></div><p className="hint">{detail.provisional?"Voorlopig: rustkalibratie ontbreekt. ":""}{detail.sequenceWarning?"Opeenvolgende zelfde richting. ":""}Snelheidsdekking: {Math.round(detail.speedCoverage*100)}% · {detail.quality==='imu-only'?'Lagere zekerheid: onvoldoende snelheidsbevestiging.':'Ondersteund door snelheidsmetingen.'}{detail.radiusM===null?' Radius niet betrouwbaar genoeg om te tonen.':''}</p></div>}
  {!visible.length?<p>Geen bochtschattingen voor deze selectie.</p>:<div className="turn-rows">{visible.map((t,i)=><button key={t.startMs} className={'turn-row'+(selected===page*pageSize+i?' chosen':'')} aria-pressed={selected===page*pageSize+i} onClick={()=>setSelected(page*pageSize+i)}><span className={'turn-direction '+t.direction}>{t.direction==='left'?'↰':'↱'}</span><span><strong>Bocht {imu.turns.indexOf(t)+1} · {t.direction==='left'?'Links':'Rechts'}</strong><small>{clock(t.startMs)} · {f(t.durationMs/1000,1)} s{t.provisional?" · voorlopig":""}</small></span><strong>{t.radiusM===null?'—':f(t.radiusM,1)+' m'}</strong></button>)}</div>}
  {pages>1&&<div className="section-title turn-pages"><button disabled={page===0} onClick={()=>{setPage(p=>p-1);setSelected(null)}}>← Vorige</button><span className="muted">{page+1} / {pages}</span><button disabled={page>=pages-1} onClick={()=>{setPage(p=>p+1);setSelected(null)}}>Volgende →</button></div>}
  </section>}</>;

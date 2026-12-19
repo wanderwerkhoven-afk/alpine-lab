@@ -5,7 +5,7 @@ import {motionComponents} from '../physics/pocket.ts';
 
 export const IMU_TURN_LIMITS={binMs:50,maxGapMs:180,minYaw:10,releaseYaw:5,minDurationMs:350,maxDurationMs:6500,minAngleDeg:16,minUpright:.55,maxGyro:300,maxG:4.5,minSpeedMps:2.5,minSpeedCoverage:.70,filterMs:180,minGDeviation:.045,peakGSupport:1.10} as const;
 export type ImuPoint={t:number;yaw:number;upright:number;gyro:number;horizontal:number;g:number;meanG?:number;provisional?:boolean;breakBefore?:boolean};
-export type ImuTurn={direction:'left'|'right';startMs:number;endMs:number;durationMs:number;angleDeg:number;radiusM:number|null;speedKmh:number|null;peakG:number;horizontalG:number;speedCoverage:number;quality:'speed-supported'|'imu-only';provisional:boolean;filteredPeakG:number;meanGDeviation:number;sequenceWarning:boolean;runIndex:number};
+export type ImuTurn={direction:'left'|'right';startMs:number;endMs:number;durationMs:number;distanceM:number|null;angleDeg:number;radiusM:number|null;speedKmh:number|null;peakG:number;horizontalG:number;speedCoverage:number;quality:'speed-supported'|'imu-only';provisional:boolean;filteredPeakG:number;meanGDeviation:number;sequenceWarning:boolean;runIndex:number};
 export type ImuTurnAnalysis={turns:ImuTurn[];eligibleMs:number;observedMs:number;signSource:'gps-check'|'prototype';signCorrelation:number|null;signSamples:number;rejected:number;available:boolean;provisionalMs?:number;sequenceWarnings?:number;signals?:{yaw:PlotPoint[];g:PlotPoint[]}};
 type RotationBias={alpha:number;beta:number;gamma:number};
 const finite=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n);
@@ -98,11 +98,11 @@ export function detectImuTurns(points:readonly ImuPoint[],speed:readonly PlotPoi
    const part=active.slice(0,last+1);active=[];
    if(part.length<2)return;
    const start=part[0].p.t,end=part.at(-1)!.p.t,duration=end-start;
-   let angle=0,travel=0,matchedAngle=0,matchedMs=0,knownMs=0,movingMs=0,horizontal=0,peakG=0,gDeviation=0,filteredPeakG=part[0].gSmooth;const radii:number[]=[];
+   let angle=0,travel=0,knownTravel=0,matchedAngle=0,matchedMs=0,knownMs=0,movingMs=0,horizontal=0,peakG=0,gDeviation=0,filteredPeakG=part[0].gSmooth;const radii:number[]=[];
    for(let i=1;i<part.length;i++){
     const x=part[i],dt=x.dt/1000,w=Math.max(0,direction*x.yaw)*Math.PI/180;
     angle+=w*dt;horizontal+=x.horizontalSmooth*dt;peakG=Math.max(peakG,x.p.g);gDeviation+=Math.abs(x.gSmooth-1)*dt;filteredPeakG=Math.max(filteredPeakG,x.gSmooth);
-    if(x.v!==null){knownMs+=x.dt;if(x.v>=IMU_TURN_LIMITS.minSpeedMps){movingMs+=x.dt;if(w>=10*Math.PI/180){travel+=x.v*dt;matchedAngle+=w*dt;matchedMs+=x.dt;radii.push(x.v/w);}}}
+    if(x.v!==null){knownMs+=x.dt;knownTravel+=x.v*dt;if(x.v>=IMU_TURN_LIMITS.minSpeedMps){movingMs+=x.dt;if(w>=10*Math.PI/180){travel+=x.v*dt;matchedAngle+=w*dt;matchedMs+=x.dt;radii.push(x.v/w);}}}
    }
    const meanHorizontal=horizontal/Math.max(.001,duration/1000),meanGDeviation=gDeviation/Math.max(.001,duration/1000);
    if(duration<IMU_TURN_LIMITS.minDurationMs||duration>IMU_TURN_LIMITS.maxDurationMs||angle*180/Math.PI<IMU_TURN_LIMITS.minAngleDeg||meanHorizontal<.8||(meanGDeviation<IMU_TURN_LIMITS.minGDeviation&&filteredPeakG<IMU_TURN_LIMITS.peakGSupport)||
@@ -116,7 +116,9 @@ export function detectImuTurns(points:readonly ImuPoint[],speed:readonly PlotPoi
    const sequenceWarning=!!lastTurn&&lastTurn.runIndex===runIndex&&lastTurn.direction===turnDirection;
    if(sequenceWarning)result.sequenceWarnings!++;
    const radius=!provisional&&coverage>=IMU_TURN_LIMITS.minSpeedCoverage&&r!==null&&med!==null&&r>=1&&r<=300&&r/med>=.5&&r/med<=2&&demand<=Math.max(3,meanHorizontal*2.5)?r:null;
-   result.turns.push({direction:turnDirection,startMs:start,endMs:end,durationMs:duration,angleDeg:angle*180/Math.PI,radiusM:radius,speedKmh:matchedMs>0?travel/(matchedMs/1000)*3.6:null,peakG:Math.max(peakG,part[0].p.g),horizontalG:meanHorizontal/9.80665,speedCoverage:coverage,provisional,filteredPeakG,meanGDeviation,sequenceWarning,quality:movingMs>=duration*.5?'speed-supported':'imu-only',runIndex});
+   // Estimate full-interval distance from the mean valid speed when coverage is sufficient.
+   const distanceM=knownMs>=duration*IMU_TURN_LIMITS.minSpeedCoverage?knownTravel*duration/knownMs:null;
+   result.turns.push({direction:turnDirection,startMs:start,endMs:end,durationMs:duration,distanceM,angleDeg:angle*180/Math.PI,radiusM:radius,speedKmh:matchedMs>0?travel/(matchedMs/1000)*3.6:null,peakG:Math.max(peakG,part[0].p.g),horizontalG:meanHorizontal/9.80665,speedCoverage:coverage,provisional,filteredPeakG,meanGDeviation,sequenceWarning,quality:movingMs>=duration*.5?'speed-supported':'imu-only',runIndex});
   };
   while(cursor<points.length&&points[cursor].t<run.startMs)cursor++;
   for(;cursor<points.length&&points[cursor].t<=run.endMs;cursor++){

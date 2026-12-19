@@ -22,12 +22,12 @@ test('binner averages measured rotation and preserves G peak',()=>{
 test('alternating sustained turns produce independent directions and physically plausible estimated radii',()=>{
  const result=detectImuTurns(points,speed,[run],[]);
  assert.equal(result.turns.length,2);assert.deepEqual(result.turns.map(t=>t.direction),['right','left']);
- for(const t of result.turns){assert.ok(t.radiusM!==null&&t.radiusM>10&&t.radiusM<25);assert.ok(t.durationMs>1500);assert.equal(t.quality,'speed-supported');}
+ for(const t of result.turns){assert.ok(t.radiusM!==null&&t.radiusM>10&&t.radiusM<25);assert.ok(t.durationMs>1500);assert.ok(t.distanceM!==null&&Math.abs(t.distanceM-t.durationMs*speed[0].y/3600)<1e-8);assert.equal(t.quality,'speed-supported');}
  assert.equal(result.signSource,'prototype');assert.ok(result.available);
 });
 test('without speed, IMU candidates remain tentative and radius is unavailable',()=>{
  const result=detectImuTurns(points,[],[run],[]);
- assert.equal(result.turns.length,2);assert.ok(result.turns.every(t=>t.radiusM===null&&t.quality==='imu-only'));
+ assert.equal(result.turns.length,2);assert.ok(result.turns.every(t=>t.radiusM===null&&t.distanceM===null&&t.quality==='imu-only'));
  assert.equal(detectImuTurns(points,speed,[],[]).turns.length,0);
 });
 test('stationary or unstable phone and measurement gaps cannot fabricate turns or radius',()=>{

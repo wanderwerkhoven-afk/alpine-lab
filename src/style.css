@@ -196,3 +196,4 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .turn-duration-center span{display:flex;align-items:baseline;justify-content:center;gap:.4rem;font-size:.8rem;color:var(--muted)}
 .turn-duration-center strong{font-size:1.55rem;line-height:1;font-variant-numeric:tabular-nums;color:var(--chart-secondary)}
 .turn-duration-center span+span strong{color:var(--chart-primary)}
+.turn-duration-modes{justify-content:center}
