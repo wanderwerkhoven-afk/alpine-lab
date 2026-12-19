@@ -8,12 +8,13 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
  const container=useRef<HTMLDivElement>(null);
  const viewport=useRef<HTMLDialogElement>(null);
  const [expanded,setExpanded]=useState(false);
- const [enabled,setEnabled]=useState(false);
- const [winter,setWinter]=useState(true);
+ const [view,setView]=useState<'grid'|'map'|'winter'>('grid');
  const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
 
- const failed=enabled&&status==='failed';
- const showMap=enabled&&!failed;
+ const failed=view!=='grid'&&status==='failed';
+ const showMap=view!=='grid'&&!failed;
+ const nextView=!showMap?'map':view==='map'?'winter':'grid';
+ const nextLabel={map:'Gewone kaart tonen',winter:'Winterkaart tonen',grid:'Raster tonen'}[nextView];
 
  useEffect(()=>{
   if(!showMap||!points.length)return;
@@ -71,18 +72,13 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
  return <>
   <dialog ref={viewport} className="session-route-viewport" aria-label="GPS-route"
    role={expanded?'dialog':'region'} onClose={()=>setExpanded(false)}>
-   {showMap?<div ref={container} className={winter?'session-route-map session-route-map-winter':'session-route-map'}
+   {showMap?<div ref={container} className={view==='winter'?'session-route-map session-route-map-winter':'session-route-map'}
     role="region" aria-label="Zoombare GPS-route op OpenStreetMap"/>:fallback}
    {points.length>0&&<div className="session-route-layer-controls">
-    <button type="button" aria-pressed={showMap} aria-label={showMap?'Raster tonen':'Online kaart tonen'}
-     title={showMap?'Raster tonen':'Online kaart tonen'} onClick={()=>{
-      setStatus('loading');
-      setEnabled(!showMap);
-     }}><span className="route-layer-icon" aria-hidden="true"/></button>
-    {showMap&&<button type="button" aria-pressed={winter} className={winter?'chosen':''}
-     aria-label="Winterstijl" title="Winterstijl" onClick={()=>setWinter(value=>!value)}>
-     <span aria-hidden="true">❄</span>
-    </button>}
+    <button type="button" aria-label={nextLabel} title={nextLabel} onClick={()=>{
+     if(!showMap&&nextView==='map')setStatus('loading');
+     setView(nextView);
+    }}><span className="route-layer-icon" aria-hidden="true"/></button>
    </div>}
    {points.length>0&&<button type="button" className="session-route-expand"
     aria-label={expanded?'Kaart verkleinen':'Kaart schermvullend openen'} title={expanded?'Verkleinen':'Vergroten'}

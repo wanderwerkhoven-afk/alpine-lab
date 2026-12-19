@@ -186,7 +186,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .session-card-rename label{display:grid;gap:.35rem}
 .session-card-rename input{width:100%;margin-bottom:.65rem;min-height:44px;padding:.5rem .75rem;border:1px solid var(--line);border-radius:8px;background:var(--button);color:var(--ink);font:inherit;font-size:1rem}
 
-.session-route-map{height:clamp(300px,68.75vw,525px);border:1px solid var(--line);border-radius:12px;background:var(--route-bg);isolation:isolate;z-index:0}
+.session-route-map{border:1px solid var(--line);border-radius:12px;background:var(--route-bg);isolation:isolate;z-index:0}
 
 .turn-duration{margin:1rem 0;padding:1rem;border:1px solid var(--line);border-radius:14px;text-align:center}
 .turn-duration-ring{display:grid;place-items:center;width:min(100%,164px);aspect-ratio:1;margin:.9rem auto;border-radius:50%}
@@ -201,7 +201,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .session-route-map-winter .leaflet-tile{filter:grayscale(1) brightness(1.05) contrast(1.08)}
 .session-route-viewport{display:block;position:relative;inset:auto;width:100%;max-width:100%;box-sizing:border-box;margin:0;padding:0;border:0;border-radius:12px;background:var(--route-bg);color:var(--ink);overflow:hidden;isolation:isolate}
 .session-route-viewport .session-route-map{width:100%;overflow:hidden;clip-path:inset(0 round 12px)}
-.session-route-viewport .route-canvas{display:block;width:100%;height:231px;margin:0}
+.session-route-viewport .session-route-map,.session-route-viewport .route-canvas{height:clamp(300px,68.75vw,525px)}
+.session-route-viewport .route-canvas{display:block;width:100%;margin:0}
 .session-route-expand{position:absolute;top:8px;right:8px;z-index:1000;display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;font-size:1.55rem;line-height:1;background:var(--button);color:var(--ink)}
 .session-route-viewport:modal{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);border-radius:0}
 .session-route-viewport:modal .session-route-map,.session-route-viewport:modal .route-canvas{height:100%;border:0;border-radius:0}
