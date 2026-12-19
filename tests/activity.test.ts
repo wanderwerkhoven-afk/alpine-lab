@@ -45,6 +45,10 @@ test('a steady speed extends an ascent through flat and downhill lift sections',
  }));
  const a=activityDuration(rows,120000,[]);
  assert.deepEqual(a.liftIntervals,[{start:15000,end:99000}]);
+ const interruptedSpeed=rows.map((row,i)=>i>=62&&i<=65?{...row,speed:null}:i===80?{...row,speed:9}:row);
+ assert.deepEqual(activityDuration(interruptedSpeed,120000,[]).liftIntervals,a.liftIntervals);
+ const gpsGap=rows.filter((_,i)=>i<62||i>70);
+ assert.ok(activityDuration(gpsGap,120000,[]).liftIntervals.every(lift=>lift.end<=61000||lift.start>=71000));
  assert.ok(a.stillMs>=12000);
  assert.ok(a.skiMs>0);
  assert.equal(activityDuration(section(0,40,2200,-2,4),40000,[]).liftMs,0);

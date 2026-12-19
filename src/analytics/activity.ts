@@ -23,16 +23,20 @@ function extendLiftIntervals(fixes:readonly ActivityFix[],lift:boolean[]){
   if(first===null||first<.8||first>12){start++;continue;}
   const tolerance=Math.max(.65,first*.2);
   let end=start;
+  // A brief speed dropout or outlier only belongs to the block if the
+  // measured cruising speed returns within eight seconds.
+  for(let i=start+1;i<fixes.length&&fixes[i].t-fixes[end].t<=8000;i++){
+   const speed=fixes[i].speed;
+   if(speed!==null&&speed>=.8&&Math.abs(speed-first)<=tolerance)end=i;
+  }
   let risingMs=0;
   let riseM=0;
-  while(end+1<fixes.length){
-   const a=fixes[end],b=fixes[end+1],speed=b.speed;
-   if(speed===null||speed<.8||Math.abs(speed-first)>tolerance)break;
-   if(lift[end]&&a.altitude!==null&&b.altitude!==null){
+  for(let i=start;i<end;i++){
+   const a=fixes[i],b=fixes[i+1];
+   if(lift[i]&&a.altitude!==null&&b.altitude!==null){
     risingMs+=b.t-a.t;
     riseM+=b.altitude-a.altitude;
    }
-   end++;
   }
   if(risingMs>=5000&&riseM>=8)lift.fill(true,start,end);
   start=Math.max(start+1,end);
