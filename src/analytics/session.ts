@@ -8,7 +8,7 @@ import type {Sample,Motion,Position,Session} from '../sensors/types.ts';
 import {segmentDistance,finite,haversine} from '../physics/metrics.ts';
 import {gpsQuality,lowPass} from '../physics/pocket.ts';
 export type PlotPoint={t:number;y:number;breakBefore?:boolean;fixTimestampMs?:number};
-export type RoutePoint={lat:number;lon:number;breakBefore?:boolean;estimatedBefore?:boolean;activity?:'lift'|'ski'};
+export type RoutePoint={lat:number;lon:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;activity?:'lift'|'ski'};
 export type Analysis={activity:ActivityDuration;restReferences:RestReference[];count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];filteredLoad:PlotPoint[];pauseReasons:{t:number;reason:string}[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>;imuTurns:ImuTurnAnalysis};
 export type AnalysisSample=Sample|(Pick<Motion,"kind"|"elapsedMs"|"gLoad"|"phase">)|{kind:"imu-bin";elapsedMs:number;imu:ImuPoint};
 export function analyzeSession(session:Session,samples:AnalysisSample[],totalCount=samples.length):Analysis{
@@ -86,11 +86,14 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
   const elapsedGap=previous?t-previous.elapsedMs:0;
   const fixGap=previous?sample.fixTimestampMs-previous.fixTimestampMs:0;
   // Draw a straight visual connection only between nearby observed endpoints.
-  const estimatedBefore=!!previous&&elapsedGap>5000&&elapsedGap<=20000&&fixGap>0&&fixGap<=20000&&
+  const plausibleGap=!!previous&&elapsedGap>5000&&fixGap>0&&
    previous.accuracyM>=0&&previous.accuracyM<=30&&sample.accuracyM>=0&&sample.accuracyM<=30&&
    haversine(previous,sample)/(fixGap/1000)<=60;
+  const estimatedBefore=plausibleGap&&elapsedGap<=20000&&fixGap<=20000;
   routeTimes.push(t);
-  a.route.push({lat:sample.latitude,lon:sample.longitude,breakBefore:!connected,...(estimatedBefore?{estimatedBefore:true}:{})});previous=sample;
+  a.route.push({lat:sample.latitude,lon:sample.longitude,breakBefore:!connected,
+   ...(estimatedBefore?{estimatedBefore:true}:{}),
+   ...(plausibleGap?{liftGapCandidate:true}:{})});previous=sample;
  }
  if(pauseStart!==null)pausedTime+=Math.max(0,a.elapsedMs-pauseStart);
  if(pauseSeen)a.pausedMs=pausedTime;
