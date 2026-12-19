@@ -1,3 +1,4 @@
+import 'leaflet/dist/leaflet.css';
 import {activityPaths,routeColors} from '../visualization/routeActivity.ts';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import type {LatLngTuple,Map as LeafletMap} from 'leaflet';
@@ -5,6 +6,8 @@ import type {RoutePoint} from '../analytics/session.ts';
 
 export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:ReactNode}){
  const container=useRef<HTMLDivElement>(null);
+ const viewport=useRef<HTMLDialogElement>(null);
+ const [expanded,setExpanded]=useState(false);
  const [enabled,setEnabled]=useState(false);
  const [winter,setWinter]=useState(false);
  const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
@@ -20,7 +23,7 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
   let map:LeafletMap|undefined;
   const timer=window.setTimeout(()=>setStatus('failed'),15000);
   const observer=new ResizeObserver(()=>map?.invalidateSize());
-  void Promise.all([import('leaflet'),import('leaflet/dist/leaflet.css')]).then(([L])=>{
+  void import('leaflet').then(L=>{
    if(disposed)return;
    map=L.map(host,{scrollWheelZoom:false,attributionControl:true});
    const coordinates=points.map(({lat,lon}):LatLngTuple=>[lat,lon]);
@@ -71,12 +74,23 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
     onClick={()=>setWinter(value=>!value)}>Winterstijl</button>}
    <span className="muted">{showMap&&winter?'Lichte kaartstijl, zonder actuele sneeuwgegevens.':'De kaartachtergrond wordt online opgehaald.'}</span>
   </div>}
-  {showMap&&<div className="session-route-map-wrap">
-   <div ref={container} className={winter?'session-route-map session-route-map-winter':'session-route-map'} role="region" aria-label="Zoombare GPS-route op OpenStreetMap"/>
-   {status==='loading'&&<p className="hint" role="status">Kaart laden…</p>}
-  </div>}
+  <dialog ref={viewport} className="session-route-viewport" aria-label="GPS-route"
+   role={expanded?'dialog':'region'} onClose={()=>setExpanded(false)}>
+   {showMap?<div ref={container} className={winter?'session-route-map session-route-map-winter':'session-route-map'}
+    role="region" aria-label="Zoombare GPS-route op OpenStreetMap"/>:fallback}
+   {points.length>0&&<button type="button" className="session-route-expand"
+    aria-label={expanded?'Kaart verkleinen':'Kaart schermvullend openen'} title={expanded?'Verkleinen':'Vergroten'}
+    onClick={()=>{
+     const dialog=viewport.current;
+     if(!dialog)return;
+     if(dialog.open)dialog.close();
+     else{dialog.showModal();setExpanded(true);}
+    }}>
+    <span aria-hidden="true">{expanded?'×':'⤢'}</span>
+   </button>}
+  </dialog>
+  {showMap&&status==='loading'&&<p className="hint" role="status">Kaart laden…</p>}
   {failed&&<p className="hint" role="status">Kaartachtergrond niet beschikbaar. Je GPS-route staat op het raster.</p>}
-  {!showMap&&fallback}
   {points.length>0&&<div className="session-route-legend" aria-label="Routekleuren">
    {([['lift','Lift'],['ski','Skiën'],['unknown','Niet ingedeeld']] as const).map(([kind,label])=><span key={kind}><i style={{background:routeColors[kind]}}/>{label}</span>)}
   </div>}
