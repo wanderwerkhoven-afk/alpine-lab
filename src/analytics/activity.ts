@@ -8,6 +8,7 @@ export type ActivityFix={t:number;speed:number|null;altitude:number|null;breakBe
 export type LiftInterval={start:number;end:number};
 export type ActivityDuration={skiMs:number;liftMs:number;stillMs:number;unknownMs:number;liftIntervals:LiftInterval[];skiIntervals:LiftInterval[]};
 const MAX_GAP=5000;
+const MAX_SKI_CONNECTOR_MS=45000;
 export function activityFix(p:Position,speed:number|null,breakBefore:boolean):ActivityFix{
  const measured=p.quality==='accepted'&&Number.isFinite(p.accuracyM)&&p.accuracyM>=0&&p.accuracyM<=SPEED_POSITION_ACCURACY_M?p.speedMps:null;
  const v=measured!==null&&Number.isFinite(measured)&&measured>=0&&measured<=60?measured:speed;
@@ -108,25 +109,42 @@ export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,r
    falling[i]=p.altitude!==null&&q.altitude!==null&&fall;
   }
   extendLiftIntervals(g,lift);
+  let skiAnchor:SkiRun|null=null;
+  let connectorStart:number|null=null;
+  const addSki=(start:number,end:number)=>{
+   a.skiMs+=end-start;
+   const previous=a.skiIntervals.at(-1);
+   if(previous?.end===start)previous.end=end;
+   else a.skiIntervals.push({start,end});
+  };
   for(let i=0;i<g.length-1;i++){
    const p=g[i],q=g[i+1],dt=q.t-p.t,mid=(p.t+q.t)/2;
    while(runIndex<runs.length&&runs[runIndex].endMs<=mid)runIndex++;
    const run=runs[runIndex],inRun=!!run&&run.startMs<=mid&&run.endMs>=mid;
+   const speed=p.speed!==null&&q.speed!==null?(p.speed+q.speed)/2:null;
+   const withinRun=inRun&&p.t>=run.startMs&&q.t<=run.endMs;
+   if(!lift[i]&&!rest.has(i)&&speed!==null&&speed>=2.5&&(inRun||falling[i])){
+    if(withinRun&&skiAnchor===run&&connectorStart!==null&&p.t-connectorStart<=MAX_SKI_CONNECTOR_MS){
+     addSki(connectorStart,p.t);
+    }
+    addSki(p.t,q.t);
+    skiAnchor=withinRun?run:null;
+    connectorStart=null;
+    continue;
+   }
+   if(!lift[i]&&!rest.has(i)&&withinRun&&skiAnchor===run&&
+      p.speed!==null&&q.speed!==null&&Math.min(p.speed,q.speed)>.5){
+    connectorStart??=p.t;
+    if(q.t-connectorStart<=MAX_SKI_CONNECTOR_MS)continue;
+   }
+   skiAnchor=null;
+   connectorStart=null;
    if(lift[i]){
     a.liftMs+=dt;
     const previous=a.liftIntervals.at(-1);
     if(previous?.end===p.t)previous.end=q.t;
     else a.liftIntervals.push({start:p.t,end:q.t});
-   }
-   else if(p.speed!==null&&q.speed!==null){
-    if(rest.has(i))a.stillMs+=dt;
-    else if((p.speed+q.speed)/2>=2.5&&(inRun||falling[i])){
-     a.skiMs+=dt;
-     const previous=a.skiIntervals.at(-1);
-     if(previous?.end===p.t)previous.end=q.t;
-     else a.skiIntervals.push({start:p.t,end:q.t});
-    }
-   }
+   }else if(speed!==null&&rest.has(i))a.stillMs+=dt;
   }
  }
  a.unknownMs=Math.max(0,total-a.skiMs-a.liftMs-a.stillMs);

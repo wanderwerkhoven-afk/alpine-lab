@@ -53,3 +53,15 @@ test('a steady speed extends an ascent through flat and downhill lift sections',
  assert.ok(a.skiMs>0);
  assert.equal(activityDuration(section(0,40,2200,-2,4),40000,[]).liftMs,0);
 });
+test('short moving connectors join ski intervals only inside a single descent',()=>{
+ const rows=section(0,60,2200,0,5).map((fix,i)=>({...fix,speed:i>=20&&i<=30?1.5:5}));
+ const run={startMs:0,endMs:60000,distanceM:250,dropM:40,endReason:'session_end'} as const;
+ assert.deepEqual(activityDuration(rows,60000,[run]).skiIntervals,[{start:0,end:60000}]);
+ const gap=rows.map((fix,i)=>i===25?{...fix,breakBefore:true}:fix);
+ assert.ok(activityDuration(gap,60000,[run]).skiIntervals.every(interval=>interval.end<=25000||interval.start>=25000));
+ const stopped=rows.map((fix,i)=>i>=20&&i<=30?{...fix,speed:0}:fix);
+ assert.ok(activityDuration(stopped,60000,[run]).stillMs>0);
+ assert.ok(activityDuration(stopped,60000,[run]).skiIntervals.every(interval=>interval.end<=25000||interval.start>=25000));
+ const outside=activityDuration(rows,60000,[{...run,endMs:25000},{...run,startMs:25000}]);
+ assert.ok(outside.skiIntervals.every(interval=>interval.end<=25000||interval.start>=25000));
+});
