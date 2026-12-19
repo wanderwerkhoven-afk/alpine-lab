@@ -186,8 +186,6 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .session-card-rename label{display:grid;gap:.35rem}
 .session-card-rename input{width:100%;margin-bottom:.65rem;min-height:44px;padding:.5rem .75rem;border:1px solid var(--line);border-radius:8px;background:var(--button);color:var(--ink);font:inherit;font-size:1rem}
 
-.session-route-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem .75rem;margin:.75rem 0}
-.session-route-controls .muted{font-size:.8rem}
 .session-route-map{height:clamp(240px,55vw,420px);border:1px solid var(--line);border-radius:12px;background:var(--route-bg);isolation:isolate;z-index:0}
 
 .turn-duration{margin:1rem 0;padding:1rem;border:1px solid var(--line);border-radius:14px;text-align:center}
@@ -210,3 +208,11 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .session-route-viewport:modal .session-route-map{clip-path:inset(0)}
 .session-route-viewport:modal .session-route-expand{top:calc(env(safe-area-inset-top) + 8px);right:calc(env(safe-area-inset-right) + 8px)}
 body:has(.session-route-viewport:modal){overflow:hidden}
+
+.session-route-layer-controls{position:absolute;top:8px;left:8px;z-index:1000;display:flex;gap:4px}
+.session-route-layer-controls button{display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;font-size:1.05rem;line-height:1}
+.route-layer-icon{position:relative;display:block;width:17px;height:17px}
+.route-layer-icon::before,.route-layer-icon::after{content:"";position:absolute;left:3px;width:10px;height:10px;border:1.5px solid currentColor;border-radius:1px;transform:rotate(45deg) scaleY(.65)}
+.route-layer-icon::before{top:0;background:var(--button);z-index:1}
+.route-layer-icon::after{top:4px}
+.session-route-viewport:modal .session-route-layer-controls{top:calc(env(safe-area-inset-top) + 8px);left:calc(env(safe-area-inset-left) + 8px)}

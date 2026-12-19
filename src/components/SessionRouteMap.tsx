@@ -26,6 +26,7 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
   void import('leaflet').then(L=>{
    if(disposed)return;
    map=L.map(host,{scrollWheelZoom:false,attributionControl:true});
+   map.zoomControl.setPosition('bottomleft');
    const coordinates=points.map(({lat,lon}):LatLngTuple=>[lat,lon]);
    const paths=activityPaths(points);
    const segments=paths.map(path=>{
@@ -68,19 +69,21 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
   };
  },[showMap,points]);
  return <>
-  {points.length>0&&<div className="session-route-controls">
-   <button type="button" aria-pressed={showMap} onClick={()=>{
-    setStatus('loading');
-    setEnabled(!showMap);
-   }}>{showMap?'Raster tonen':'Kaart tonen'}</button>
-   {showMap&&<button type="button" aria-pressed={winter} className={winter?'chosen':''}
-    onClick={()=>setWinter(value=>!value)}>Winterstijl</button>}
-   <span className="muted">{showMap&&winter?'Lichte kaartstijl, zonder actuele sneeuwgegevens.':'De kaartachtergrond wordt online opgehaald.'}</span>
-  </div>}
   <dialog ref={viewport} className="session-route-viewport" aria-label="GPS-route"
    role={expanded?'dialog':'region'} onClose={()=>setExpanded(false)}>
    {showMap?<div ref={container} className={winter?'session-route-map session-route-map-winter':'session-route-map'}
     role="region" aria-label="Zoombare GPS-route op OpenStreetMap"/>:fallback}
+   {points.length>0&&<div className="session-route-layer-controls">
+    <button type="button" aria-pressed={showMap} aria-label={showMap?'Raster tonen':'Online kaart tonen'}
+     title={showMap?'Raster tonen':'Online kaart tonen'} onClick={()=>{
+      setStatus('loading');
+      setEnabled(!showMap);
+     }}><span className="route-layer-icon" aria-hidden="true"/></button>
+    {showMap&&<button type="button" aria-pressed={winter} className={winter?'chosen':''}
+     aria-label="Winterstijl" title="Winterstijl" onClick={()=>setWinter(value=>!value)}>
+     <span aria-hidden="true">❄</span>
+    </button>}
+   </div>}
    {points.length>0&&<button type="button" className="session-route-expand"
     aria-label={expanded?'Kaart verkleinen':'Kaart schermvullend openen'} title={expanded?'Verkleinen':'Vergroten'}
     onClick={()=>{
