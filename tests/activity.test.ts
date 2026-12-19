@@ -18,7 +18,7 @@ test('unknown, pauses, missing speeds, short zero and flat movement are not rest
 });
 test('gaps never count as activity; near-zero horizontal speed with rising height is not rest',()=>{
  const rows=[...section(0,10,2200,0,0),...section(40,40,2200,2,0,true)];
- const a=activityDuration(rows,80000,[]);assert.equal(a.stillMs,10000);assert.equal(a.unknownMs,70000);
+ const a=activityDuration(rows,80000,[]);assert.equal(a.stillMs,10000);assert.equal(a.liftMs,40000);assert.equal(a.unknownMs,30000);
 });
 test('session integrates classification with pause markers and actual observed times',()=>{
  const session:Session={id:'x',startedAt:0,endedAt:30000,status:'stopped',gpsEnabled:true,motionEnabled:false};
@@ -26,4 +26,14 @@ test('session integrates classification with pause markers and actual observed t
  const marker=(t:number,label:string):Sample=>({kind:'marker',sessionId:'x',timestampMs:t,elapsedMs:t,label});
  const rows:Sample[]=[...Array.from({length:11},(_,i)=>gps(i*1000)),marker(10000,'pause'),marker(20000,'resume'),...Array.from({length:11},(_,i)=>gps(20000+i*1000)),marker(30000,'stop')];
  const a=analyzeSession(session,rows);assert.equal(a.activity.stillMs,20000);assert.equal(a.activity.unknownMs,10000);
+});
+
+test('sustained gradual ascent counts as lift without a speed gate',()=>{
+ for(const speed of [null,0,15]){
+  const a=activityDuration(section(0,60,2200,.65,speed),60000,[]);
+  assert.ok(a.liftMs>=50000);
+  assert.ok(a.stillMs<=4000);
+ }
+ const jitter=section(0,60,2200,0,null).map((fix,i)=>({...fix,altitude:2200+(i%2?2:-2)}));
+ assert.equal(activityDuration(jitter,60000,[]).liftMs,0);
 });

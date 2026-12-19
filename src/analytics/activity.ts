@@ -60,7 +60,7 @@ export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,r
   let left=0,right=0;
   for(let i=0;i<g.length-1;i++){
    const p=g[i],q=g[i+1],dt=q.t-p.t,mid=(p.t+q.t)/2;
-   if(dt<=0||dt>MAX_GAP||p.speed===null||q.speed===null)continue;
+   if(dt<=0||dt>MAX_GAP)continue;
    // Estimate local vertical trend over ±12 s, using small endpoint medians
    // to resist individual GPS altitude spikes. No windows cross a gap.
    while(left<i&&g[left].t<mid-12000)left++;
@@ -72,19 +72,22 @@ export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,r
     const median=(values:number[])=>{const s=[...values].sort((a,b)=>a-b);return s[Math.floor(s.length/2)];};
     const edge=Math.min(3,Math.floor(valid.length/2));
     const delta=median(valid.slice(-edge).map(x=>x.altitude!))-median(valid.slice(0,edge).map(x=>x.altitude!));
-    if(span>=15000){rise=delta>=20&&delta/(span/1000)>=.65;fall=delta<=-20&&-delta/(span/1000)>=.65;}
+    rise=span>=10000&&delta>=8;
+    fall=span>=15000&&delta<=-20&&-delta/(span/1000)>=.65;
    }
    while(runIndex<runs.length&&runs[runIndex].endMs<=mid)runIndex++;
    const run=runs[runIndex],inRun=!!run&&run.startMs<=mid&&run.endMs>=mid;
-   const v=(p.speed+q.speed)/2;
-   if(rest.has(i))a.stillMs+=dt;
-   else if(p.altitude!==null&&q.altitude!==null&&rise&&v>=.8&&v<=12){
+   // Sustained altitude gain is the lift signal, even without horizontal speed.
+   if(p.altitude!==null&&q.altitude!==null&&rise&&(!rest.has(i)||q.altitude>p.altitude)){
     a.liftMs+=dt;
     const previous=a.liftIntervals.at(-1);
     if(previous?.end===p.t)previous.end=q.t;
     else a.liftIntervals.push({start:p.t,end:q.t});
    }
-   else if(v>=2.5&&(inRun||(p.altitude!==null&&q.altitude!==null&&fall)))a.skiMs+=dt;
+   else if(p.speed!==null&&q.speed!==null){
+    if(rest.has(i))a.stillMs+=dt;
+    else if((p.speed+q.speed)/2>=2.5&&(inRun||(p.altitude!==null&&q.altitude!==null&&fall)))a.skiMs+=dt;
+   }
   }
  }
  a.unknownMs=Math.max(0,total-a.skiMs-a.liftMs-a.stillMs);
