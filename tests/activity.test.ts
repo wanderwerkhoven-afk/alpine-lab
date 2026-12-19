@@ -7,12 +7,14 @@ const section=(start:number,length:number,alt:number,rate:number,speed:number|nu
 test('separates ski, lift and rest with no double counting',()=>{
  const rows=[...section(0,60,2200,-2,8),...section(61,60,2080,2,4),...section(122,30,2200,0,0)];
  const a=activityDuration(rows,152000,[{startMs:0,endMs:60000,distanceM:480,dropM:120,endReason:'ascent'}]);
+ assert.ok(a.liftIntervals.length>0);
+ assert.equal(a.liftIntervals.reduce((sum,interval)=>sum+interval.end-interval.start,0),a.liftMs);
  assert.ok(a.skiMs>=55000);assert.ok(a.liftMs>=50000);assert.ok(a.stillMs>=29000);
  assert.equal(a.skiMs+a.liftMs+a.stillMs+a.unknownMs,152000);
 });
 test('unknown, pauses, missing speeds, short zero and flat movement are not rest or skiing',()=>{
  const rows=[...section(0,10,2200,0,null),...section(30,2,2200,0,0,true),...section(50,10,2200,0,4,true)];
- assert.deepEqual(activityDuration(rows,80000,[]),{skiMs:0,liftMs:0,stillMs:0,unknownMs:80000});
+ assert.deepEqual(activityDuration(rows,80000,[]),{skiMs:0,liftMs:0,stillMs:0,unknownMs:80000,liftIntervals:[]});
 });
 test('gaps never count as activity; near-zero horizontal speed with rising height is not rest',()=>{
  const rows=[...section(0,10,2200,0,0),...section(40,40,2200,2,0,true)];
