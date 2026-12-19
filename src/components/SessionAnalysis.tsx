@@ -60,7 +60,12 @@ function Plot({points,unit,color='--chart-primary',label,smooth=false,height=fal
 export function Route({points,compact=false}:{points:RoutePoint[];compact?:boolean}){
  const ref=useRef<HTMLCanvasElement>(null);
  useEffect(()=>{const c=ref.current;if(!c)return;const paint=()=>{const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;const dpr=window.devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;const x=c.getContext('2d');if(!x)return;x.scale(dpr,dpr);x.fillStyle=canvasColor('--route-bg');x.fillRect(0,0,w,h);
- if(!compact){x.strokeStyle=canvasColor('--route-grid');for(let a=0;a<w;a+=24){x.beginPath();x.moveTo(a,0);x.lineTo(a,h);x.stroke()}for(let a=0;a<h;a+=24){x.beginPath();x.moveTo(0,a);x.lineTo(w,a);x.stroke()}}
+ const gridStep=compact?16:24;
+ x.strokeStyle=canvasColor('--route-grid');x.globalAlpha=compact?.65:1;
+ x.beginPath();
+ for(let a=0;a<w;a+=gridStep){x.moveTo(a,0);x.lineTo(a,h);}
+ for(let a=0;a<h;a+=gridStep){x.moveTo(0,a);x.lineTo(w,a);}
+ x.stroke();x.globalAlpha=1;
  if(!points.length){x.fillStyle=canvasColor('--chart-text');x.font='12px system-ui';x.textAlign='center';x.fillText('Geen geldige GPS-route',w/2,h/2);return;}
  const refLat=points[0].lat,refLon=points[0].lon,rad=Math.PI/180;const projected=points.map(p=>({x:(p.lon-refLon)*Math.cos(refLat*rad),y:p.lat-refLat,breakBefore:p.breakBefore}));let minX=0,maxX=0,minY=0,maxY=0;for(const p of projected){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y)}
  const scale=Math.min((w-32)/Math.max(0.000001,maxX-minX),(h-32)/Math.max(0.000001,maxY-minY)),px=(a:number)=>w/2+(a-(minX+maxX)/2)*scale,py=(a:number)=>h/2-(a-(minY+maxY)/2)*scale;
