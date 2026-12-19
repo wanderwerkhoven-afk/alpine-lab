@@ -37,3 +37,15 @@ test('sustained gradual ascent counts as lift without a speed gate',()=>{
  const jitter=section(0,60,2200,0,null).map((fix,i)=>({...fix,altitude:2200+(i%2?2:-2)}));
  assert.equal(activityDuration(jitter,60000,[]).liftMs,0);
 });
+test('a steady speed extends an ascent through flat and downhill lift sections',()=>{
+ const rows=Array.from({length:121},(_,i)=>({
+  t:i*1000,
+  speed:i<15?0:i<100?4+Math.sin(i)*.3:9,
+  altitude:2200+(i<15?0:i<30?-(i-15):i<55?-15+(i-30)*2:i<70?35:35-(i-70)*1.5),
+ }));
+ const a=activityDuration(rows,120000,[]);
+ assert.deepEqual(a.liftIntervals,[{start:15000,end:99000}]);
+ assert.ok(a.stillMs>=12000);
+ assert.ok(a.skiMs>0);
+ assert.equal(activityDuration(section(0,40,2200,-2,4),40000,[]).liftMs,0);
+});

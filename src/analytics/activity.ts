@@ -14,6 +14,31 @@ export function activityFix(p:Position,speed:number|null,breakBefore:boolean):Ac
  const altitude=p.altitudeM!==null&&Number.isFinite(p.altitudeM)&&p.altitudeAccuracyM!==null&&Number.isFinite(p.altitudeAccuracyM)&&p.altitudeAccuracyM>=0&&p.altitudeAccuracyM<=15?p.altitudeM:null;
  return {t:p.elapsedMs,speed:v!==null&&Number.isFinite(v)&&v>=0&&v<=60?v:null,altitude,breakBefore};
 }
+// Extend a detected ascent through a consistent moving-speed block, including
+// flat or downhill sections. A steady descent alone does not confirm a lift.
+function extendLiftIntervals(fixes:readonly ActivityFix[],lift:boolean[]){
+ let start=0;
+ while(start<fixes.length-1){
+  const first=fixes[start].speed;
+  if(first===null||first<.8||first>12){start++;continue;}
+  const tolerance=Math.max(.65,first*.2);
+  let end=start;
+  let risingMs=0;
+  let riseM=0;
+  while(end+1<fixes.length){
+   const a=fixes[end],b=fixes[end+1],speed=b.speed;
+   if(speed===null||speed<.8||Math.abs(speed-first)>tolerance)break;
+   if(lift[end]&&a.altitude!==null&&b.altitude!==null){
+    risingMs+=b.t-a.t;
+    riseM+=b.altitude-a.altitude;
+   }
+   end++;
+  }
+  if(risingMs>=5000&&riseM>=8)lift.fill(true,start,end);
+  start=Math.max(start+1,end);
+ }
+}
+
 export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,runs:readonly SkiRun[]):ActivityDuration{
  const total=Number.isFinite(elapsedMs)?Math.max(0,elapsedMs):0;
  const a:ActivityDuration={skiMs:0,liftMs:0,stillMs:0,unknownMs:total,liftIntervals:[]};
@@ -57,10 +82,10 @@ export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,r
    else if(restStart!==null)finishRest(i-1);
   }
   if(restStart!==null)finishRest(g.length-1);
+  const lift=Array<boolean>(g.length-1).fill(false),falling=Array<boolean>(g.length-1).fill(false);
   let left=0,right=0;
   for(let i=0;i<g.length-1;i++){
-   const p=g[i],q=g[i+1],dt=q.t-p.t,mid=(p.t+q.t)/2;
-   if(dt<=0||dt>MAX_GAP)continue;
+   const p=g[i],q=g[i+1],mid=(p.t+q.t)/2;
    // Estimate local vertical trend over ±12 s, using small endpoint medians
    // to resist individual GPS altitude spikes. No windows cross a gap.
    while(left<i&&g[left].t<mid-12000)left++;
@@ -75,10 +100,15 @@ export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,r
     rise=span>=10000&&delta>=8;
     fall=span>=15000&&delta<=-20&&-delta/(span/1000)>=.65;
    }
+   lift[i]=p.altitude!==null&&q.altitude!==null&&rise&&(!rest.has(i)||q.altitude>p.altitude);
+   falling[i]=p.altitude!==null&&q.altitude!==null&&fall;
+  }
+  extendLiftIntervals(g,lift);
+  for(let i=0;i<g.length-1;i++){
+   const p=g[i],q=g[i+1],dt=q.t-p.t,mid=(p.t+q.t)/2;
    while(runIndex<runs.length&&runs[runIndex].endMs<=mid)runIndex++;
    const run=runs[runIndex],inRun=!!run&&run.startMs<=mid&&run.endMs>=mid;
-   // Sustained altitude gain is the lift signal, even without horizontal speed.
-   if(p.altitude!==null&&q.altitude!==null&&rise&&(!rest.has(i)||q.altitude>p.altitude)){
+   if(lift[i]){
     a.liftMs+=dt;
     const previous=a.liftIntervals.at(-1);
     if(previous?.end===p.t)previous.end=q.t;
@@ -86,7 +116,7 @@ export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,r
    }
    else if(p.speed!==null&&q.speed!==null){
     if(rest.has(i))a.stillMs+=dt;
-    else if((p.speed+q.speed)/2>=2.5&&(inRun||(p.altitude!==null&&q.altitude!==null&&fall)))a.skiMs+=dt;
+    else if((p.speed+q.speed)/2>=2.5&&(inRun||falling[i]))a.skiMs+=dt;
    }
   }
  }
