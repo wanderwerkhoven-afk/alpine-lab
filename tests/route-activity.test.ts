@@ -14,3 +14,9 @@ test('straight lift gaps keep their green path beyond ordinary interpolation',()
  points[2].liftGapCandidate=false;
  assert.equal(bridge(),undefined);
 });
+test('held GPS positions before a lift jump do not hide the lift heading',()=>{
+ const held={lat:47,lon:13,activity:'lift'} as const;
+ const points:RoutePoint[]=[{lat:46.999,lon:13},...Array(35).fill(held),
+  {lat:47.002,lon:13,breakBefore:true,liftGapCandidate:true},{lat:47.003,lon:13,activity:'lift'}];
+ assert.deepEqual(activityPaths(points).find(path=>path.estimated),{kind:'lift',indices:[35,36],estimated:true});
+});

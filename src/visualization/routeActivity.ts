@@ -5,11 +5,14 @@ export const routeColors={lift:'#63a924',ski:'#2580c3',unknown:'#7d8b99'} as con
 function straightLiftGap(points:readonly RoutePoint[],i:number){
  const before=points[i-1],after=points[i+1];
  if(!before||before.activity!=='lift'||after?.activity!=='lift'||after.breakBefore)return false;
- let left=i-1,right=i+1;
- while(left>Math.max(0,i-6)&&points[left].activity==='lift'&&!points[left].breakBefore)left--;
- while(right<Math.min(points.length-1,i+5)&&points[right+1].activity==='lift'&&!points[right+1].breakBefore)right++;
  const longitudeScale=Math.cos(before.lat*Math.PI/180);
  const vector=(a:RoutePoint,b:RoutePoint)=>[(b.lon-a.lon)*longitudeScale,b.lat-a.lat];
+ const farEnough=(a:RoutePoint,b:RoutePoint)=>Math.hypot(...vector(a,b))>=.00006;
+ let left=i-1,right=i+1;
+ // A held GPS position can repeat for dozens of fixes before it jumps.
+ // Look for actual movement along the same classified lift on either side.
+ while(left>Math.max(0,i-120)&&points[left].activity==='lift'&&!points[left].breakBefore&&!farEnough(points[left],before))left--;
+ while(right<Math.min(points.length-1,i+120)&&points[right+1].activity==='lift'&&!points[right+1].breakBefore&&!farEnough(points[i],points[right]))right++;
  const [gx,gy]=vector(before,points[i]),gap=Math.hypot(gx,gy);
  if(gap===0)return true;
  const aligned=(a:RoutePoint,b:RoutePoint)=>{

@@ -90,10 +90,14 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
    previous.accuracyM>=0&&previous.accuracyM<=30&&sample.accuracyM>=0&&sample.accuracyM<=30&&
    haversine(previous,sample)/(fixGap/1000)<=60;
   const estimatedBefore=plausibleGap&&elapsedGap<=20000&&fixGap<=20000;
+  // Some devices resume reporting with a position jump even though the
+  // timestamps are close. Only the lift geometry may bridge that jump.
+  const shortPositionJump=!!previous&&!connected&&elapsedGap>0&&elapsedGap<=20000&&fixGap>0&&
+   haversine(previous,sample)<=500;
   routeTimes.push(t);
   a.route.push({lat:sample.latitude,lon:sample.longitude,breakBefore:!connected,
    ...(estimatedBefore?{estimatedBefore:true}:{}),
-   ...(plausibleGap?{liftGapCandidate:true}:{})});previous=sample;
+   ...(plausibleGap||shortPositionJump?{liftGapCandidate:true}:{})});previous=sample;
  }
  if(pauseStart!==null)pausedTime+=Math.max(0,a.elapsedMs-pauseStart);
  if(pauseSeen)a.pausedMs=pausedTime;

@@ -26,3 +26,10 @@ test('short GPS gaps get a visual bridge while pauses and longer gaps stay open'
  assert.equal(a.route[3].estimatedBefore,undefined);
  assert.equal(a.distanceM,null);
 });
+test('a short GPS position jump can be bridged on a lift without counting its distance',()=>{
+ const a=analyzeSession(session,[pos(0,47,2100),pos(1000,47.001,2090)]);
+ assert.equal(a.route[1].breakBefore,true);
+ assert.equal(a.route[1].liftGapCandidate,true);
+ assert.equal(a.route[1].estimatedBefore,undefined);
+ assert.equal(a.distanceM,null);
+});
