@@ -164,7 +164,7 @@ function RunsAnalysis({a,session,index,onSelect,onScopeChange}:{a:Analysis;sessi
  <p className="hint">Een afdaling is een netto daling van minstens 40 m, 150 m gemeten afstand, 30 s duur en 100 m bij minstens 3 m/s, afgesloten door een aanhoudende stijging of het beëindigen van de opname. Korte stops splitsen de afdaling niet.</p></section>{index!==null&&<RunDetail a={a} session={session} index={index} onScopeChange={onScopeChange}/>}</>;
 }
 const SHORT_TURN_LIMIT_MS=1500;
-const SHORT_TURN_LIMIT_M=8;
+const SHORT_TURN_LIMIT_M=5;
 function TurnDurationRing({turns}:{turns:Analysis['imuTurns']['turns']}){
  const [mode,setMode]=useState<'duration'|'distance'>('duration');
  const byDistance=mode==='distance';
