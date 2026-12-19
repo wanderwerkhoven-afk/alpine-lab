@@ -189,3 +189,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .session-route-controls{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem .75rem;margin:.75rem 0}
 .session-route-controls .muted{font-size:.8rem}
 .session-route-map{height:clamp(240px,55vw,420px);border:1px solid var(--line);border-radius:12px;background:var(--route-bg);isolation:isolate;z-index:0}
+
+.turn-duration{margin:1rem 0;padding:1rem;border:1px solid var(--line);border-radius:14px;text-align:center}
+.turn-duration-ring{display:grid;place-items:center;width:min(100%,164px);aspect-ratio:1;margin:.9rem auto;border-radius:50%}
+.turn-duration-center{display:grid;place-content:center;gap:.45rem;width:83%;aspect-ratio:1;border-radius:50%;background:var(--panel)}
+.turn-duration-center span{display:flex;align-items:baseline;justify-content:center;gap:.4rem;font-size:.8rem;color:var(--muted)}
+.turn-duration-center strong{font-size:1.55rem;line-height:1;font-variant-numeric:tabular-nums;color:var(--chart-secondary)}
+.turn-duration-center span+span strong{color:var(--chart-primary)}

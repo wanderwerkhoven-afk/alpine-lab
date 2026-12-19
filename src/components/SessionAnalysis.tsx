@@ -163,6 +163,27 @@ function RunsAnalysis({a,session,index,onSelect,onScopeChange}:{a:Analysis;sessi
  {analysis.incomplete&&<p className="hint">Meetonderbrekingen kunnen afdalingen hebben gemist. Een korte GPS-onderbreking of handmatige pauze bij het dal kan alleen worden overbrugd als de volgende metingen bij dezelfde hoogte aansluiten en er een liftachtige stijging volgt. Er wordt geen afstand bij verzonnen.</p>}
  <p className="hint">Een afdaling is een netto daling van minstens 40 m, 150 m gemeten afstand, 30 s duur en 100 m bij minstens 3 m/s, afgesloten door een aanhoudende stijging of het beëindigen van de opname. Korte stops splitsen de afdaling niet.</p></section>{index!==null&&<RunDetail a={a} session={session} index={index} onScopeChange={onScopeChange}/>}</>;
 }
+const SHORT_TURN_LIMIT_MS=2000;
+function TurnDurationRing({turns}:{turns:Analysis['imuTurns']['turns']}){
+ const eligible=turns.filter(turn=>!turn.provisional&&!turn.sequenceWarning&&Number.isFinite(turn.durationMs)&&turn.durationMs>0);
+ const short=eligible.filter(turn=>turn.durationMs<SHORT_TURN_LIMIT_MS).length;
+ const long=eligible.length-short;
+ const share=eligible.length?100*short/eligible.length:0;
+ const shortPercent=Math.round(share);
+ const longPercent=100-shortPercent;
+ return <section className="turn-duration">
+  <h3>Korte en lange bochten</h3>
+  {eligible.length?<div className="turn-duration-ring" role="img"
+   aria-label={shortPercent+' procent korte bochten, '+longPercent+' procent lange bochten. '+eligible.length+' bochten.'}
+   style={{background:`conic-gradient(var(--chart-secondary) 0% ${share}%, var(--chart-primary) ${share}% 100%)`}}>
+   <div className="turn-duration-center" aria-hidden="true">
+    <span><strong>{shortPercent}%</strong> Kort</span>
+    <span><strong>{longPercent}%</strong> Lang</span>
+   </div>
+  </div>:<p className="hint">Geen bruikbare bochten voor deze verdeling.</p>}
+  <p className="hint">Voorlopige grens · korter dan 2 s is kort, vanaf 2 s is lang. {eligible.length} van {turns.length} bochtschattingen tellen mee. Voorlopige bochten en bochten met een waarschuwing voor de volgorde vallen buiten de verdeling.</p>
+ </section>;
+}
 function TurnAnalysis({a,session}:{a:Analysis;session:Session}){
  const [run,setRun]=useState(-1),[side,setSide]=useState<'all'|'left'|'right'>('all'),[page,setPage]=useState(0),[selected,setSelected]=useState<number|null>(null);
  const imu=a.imuTurns,scope=imu.turns.filter(t=>run<0||t.runIndex===run),left=scope.filter(t=>t.direction==='left'),right=scope.filter(t=>t.direction==='right');
@@ -178,6 +199,7 @@ function TurnAnalysis({a,session}:{a:Analysis;session:Session}){
  {!imu.available?<><p>Onvoldoende bruikbare bewegingsdata binnen herkende afdalingen. Er worden geen IMU-bochten verzonnen.</p><p className="hint">GPS-koersveranderingen (geen gevalideerde skibochtentelling): {a.turnAnalysis.turns.length}</p></>:<>
  <label className="turn-select">Afdaling<select value={run} onChange={e=>{setRun(Number(e.target.value));change()}}><option value={-1}>Alle afdalingen</option>{a.runAnalysis.runs.map((r,i)=><option key={r.startMs} value={i}>Afdaling {i+1}</option>)}</select></label>
  <div className="hero-value">{scope.length} <small>bochtschattingen</small></div>
+ <TurnDurationRing turns={scope}/>
  <div className="metrics"><Tile name="↰ Links" value={String(left.length)}/><Tile name="Rechts ↱" value={String(right.length)}/><Tile name="Radius links · mediaan" value={f(radius(left),1)} unit="m"/><Tile name="Radius rechts · mediaan" value={f(radius(right),1)} unit="m"/><Tile name="Bochtduur links · mediaan" value={f(typicalDuration(left),1)} unit="s"/><Tile name="Bochtduur rechts · mediaan" value={f(typicalDuration(right),1)} unit="s"/></div>
  {scope.length>0&&<div className="turn-balance" role="img" aria-label={left.length+' links, '+right.length+' rechts'}><i style={{width:100*left.length/scope.length+'%'}}/><i style={{width:100*right.length/scope.length+'%'}}/></div>}
  <p className="hint">{scope.filter(x=>x.radiusM!==null).length} van {scope.length} met voldoende snelheid en plausibele radius · {scope.filter(x=>x.quality==='imu-only').length} alleen IMU / lagere zekerheid.</p>
