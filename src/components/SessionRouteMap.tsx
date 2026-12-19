@@ -6,6 +6,7 @@ import type {RoutePoint} from '../analytics/session.ts';
 export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:ReactNode}){
  const container=useRef<HTMLDivElement>(null);
  const [enabled,setEnabled]=useState(false);
+ const [winter,setWinter]=useState(false);
  const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
 
  const failed=enabled&&status==='failed';
@@ -66,10 +67,12 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
     setStatus('loading');
     setEnabled(!showMap);
    }}>{showMap?'Raster tonen':'Kaart tonen'}</button>
-   <span className="muted">De kaartachtergrond wordt online opgehaald.</span>
+   {showMap&&<button type="button" aria-pressed={winter} className={winter?'chosen':''}
+    onClick={()=>setWinter(value=>!value)}>Winterstijl</button>}
+   <span className="muted">{showMap&&winter?'Lichte kaartstijl, zonder actuele sneeuwgegevens.':'De kaartachtergrond wordt online opgehaald.'}</span>
   </div>}
   {showMap&&<div className="session-route-map-wrap">
-   <div ref={container} className="session-route-map" role="region" aria-label="Zoombare GPS-route op OpenStreetMap"/>
+   <div ref={container} className={winter?'session-route-map session-route-map-winter':'session-route-map'} role="region" aria-label="Zoombare GPS-route op OpenStreetMap"/>
    {status==='loading'&&<p className="hint" role="status">Kaart laden…</p>}
   </div>}
   {failed&&<p className="hint" role="status">Kaartachtergrond niet beschikbaar. Je GPS-route staat op het raster.</p>}
