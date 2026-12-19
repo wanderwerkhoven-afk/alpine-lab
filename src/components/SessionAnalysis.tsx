@@ -163,9 +163,10 @@ function RunsAnalysis({a,session,index,onSelect,onScopeChange}:{a:Analysis;sessi
  {analysis.incomplete&&<p className="hint">Meetonderbrekingen kunnen afdalingen hebben gemist. Een korte GPS-onderbreking of handmatige pauze bij het dal kan alleen worden overbrugd als de volgende metingen bij dezelfde hoogte aansluiten en er een liftachtige stijging volgt. Er wordt geen afstand bij verzonnen.</p>}
  <p className="hint">Een afdaling is een netto daling van minstens 40 m, 150 m gemeten afstand, 30 s duur en 100 m bij minstens 3 m/s, afgesloten door een aanhoudende stijging of het beëindigen van de opname. Korte stops splitsen de afdaling niet.</p></section>{index!==null&&<RunDetail a={a} session={session} index={index} onScopeChange={onScopeChange}/>}</>;
 }
-const SHORT_TURN_LIMIT_MS=2000;
+const SHORT_TURN_LIMIT_MS=1500;
 function TurnDurationRing({turns}:{turns:Analysis['imuTurns']['turns']}){
  const eligible=turns.filter(turn=>!turn.provisional&&!turn.sequenceWarning&&Number.isFinite(turn.durationMs)&&turn.durationMs>0);
+ const limit=f(SHORT_TURN_LIMIT_MS/1000);
  const short=eligible.filter(turn=>turn.durationMs<SHORT_TURN_LIMIT_MS).length;
  const long=eligible.length-short;
  const share=eligible.length?100*short/eligible.length:0;
@@ -181,7 +182,7 @@ function TurnDurationRing({turns}:{turns:Analysis['imuTurns']['turns']}){
     <span><strong>{longPercent}%</strong> Lang</span>
    </div>
   </div>:<p className="hint">Geen bruikbare bochten voor deze verdeling.</p>}
-  <p className="hint">Voorlopige grens · korter dan 2 s is kort, vanaf 2 s is lang. {eligible.length} van {turns.length} bochtschattingen tellen mee. Voorlopige bochten en bochten met een waarschuwing voor de volgorde vallen buiten de verdeling.</p>
+  <p className="hint">Voorlopige grens · korter dan {limit} s is kort, vanaf {limit} s is lang. {eligible.length} van {turns.length} bochtschattingen tellen mee. Voorlopige bochten en bochten met een waarschuwing voor de volgorde vallen buiten de verdeling.</p>
  </section>;
 }
 function TurnAnalysis({a,session}:{a:Analysis;session:Session}){
