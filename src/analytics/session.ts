@@ -8,14 +8,15 @@ import type {Sample,Motion,Position,Session} from '../sensors/types.ts';
 import {segmentDistance,finite} from '../physics/metrics.ts';
 import {gpsQuality,lowPass} from '../physics/pocket.ts';
 export type PlotPoint={t:number;y:number;breakBefore?:boolean;fixTimestampMs?:number};
-export type RoutePoint={lat:number;lon:number;breakBefore?:boolean};
+export type RoutePoint={lat:number;lon:number;breakBefore?:boolean;activity?:'lift'|'ski'};
 export type Analysis={activity:ActivityDuration;restReferences:RestReference[];count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];filteredLoad:PlotPoint[];pauseReasons:{t:number;reason:string}[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>;imuTurns:ImuTurnAnalysis};
 export type AnalysisSample=Sample|(Pick<Motion,"kind"|"elapsedMs"|"gLoad"|"phase">)|{kind:"imu-bin";elapsedMs:number;imu:ImuPoint};
 export function analyzeSession(session:Session,samples:AnalysisSample[],totalCount=samples.length):Analysis{
- const a:Analysis={activity:{skiMs:0,liftMs:0,stillMs:0,unknownMs:0,liftIntervals:[]},restReferences:[],count:totalCount,motionCount:0,gpsAccepted:0,gpsRejected:0,distanceM:null,descentM:null,speedMax:null,gMax:null,elapsedMs:0,pausedMs:null,speed:[],distanceTrend:[],descentEvents:[],speedSources:{system:0,position:0},altitude:[],load:[],filteredLoad:[],pauseReasons:[],route:[],runAnalysis:{runs:[],count:null,incomplete:false},turnAnalysis:{turns:[],comparisons:0},imuTurns:{turns:[],eligibleMs:0,observedMs:0,signSource:'prototype',signCorrelation:null,signSamples:0,rejected:0,available:false}};
+ const a:Analysis={activity:{skiMs:0,liftMs:0,stillMs:0,unknownMs:0,liftIntervals:[],skiIntervals:[]},restReferences:[],count:totalCount,motionCount:0,gpsAccepted:0,gpsRejected:0,distanceM:null,descentM:null,speedMax:null,gMax:null,elapsedMs:0,pausedMs:null,speed:[],distanceTrend:[],descentEvents:[],speedSources:{system:0,position:0},altitude:[],load:[],filteredLoad:[],pauseReasons:[],route:[],runAnalysis:{runs:[],count:null,incomplete:false},turnAnalysis:{turns:[],comparisons:0},imuTurns:{turns:[],eligibleMs:0,observedMs:0,signSource:'prototype',signCorrelation:null,signSamples:0,rejected:0,available:false}};
  const velocity=new VelocityEngine();
  const imuPoints:ImuPoint[]=[],binner=new ImuBinner();let bias:RestReference['rotationBias']|undefined;
  const runs=new RunDetector();let filterG:number|null=null,filterT:number|null=null;
+ const routeTimes:number[]=[];
  const turnFixes:(Position|null)[]=[];const activityFixes:ActivityFix[]=[];let activityBreak=true,activityPaused=false;
  let previous:Position|null=null,previousFix:number|null=null,baseline:number|null=null,lastMotion:number|null=null,pauseStart:number|null=null,pausedTime=0,pauseSeen=false,baselineMotion=true,distanceBreak=true,pocketValid=false;
  const sorted=[...samples].sort((a,b)=>a.elapsedMs-b.elapsedMs);
@@ -82,6 +83,7 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
    if(baseline!==null&&connected){const drop=baseline-altitude;if(Math.abs(drop)>=5){const descent=Math.max(0,drop);a.descentM=(a.descentM??0)+descent;a.descentEvents.push({t,y:descent});baseline=altitude;}}
    else baseline=altitude;
   }else baseline=null;
+  routeTimes.push(t);
   a.route.push({lat:sample.latitude,lon:sample.longitude,breakBefore:!connected});previous=sample;
  }
  if(pauseStart!==null)pausedTime+=Math.max(0,a.elapsedMs-pauseStart);
@@ -91,6 +93,16 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
  if(session.status==='paused')a.runAnalysis=runs.preview(a.elapsedMs);
  else{if(session.status==='stopped')runs.finish(a.elapsedMs);else runs.gap();a.runAnalysis=runs.result();}
  a.activity=activityDuration(activityFixes,a.elapsedMs,a.runAnalysis.runs);
+ for(const kind of ['lift','ski'] as const){
+  const intervals=kind==='lift'?a.activity.liftIntervals:a.activity.skiIntervals;
+  let index=0;
+  for(let i=1;i<a.route.length&&index<intervals.length;i++){
+   const start=routeTimes[i-1],end=routeTimes[i];
+   while(index<intervals.length&&intervals[index].end<=start)index++;
+   const interval=intervals[index];
+   if(!a.route[i].breakBefore&&interval&&start>=interval.start&&end<=interval.end)a.route[i].activity=kind;
+  }
+ }
  a.turnAnalysis=detectGpsTurns(turnFixes);
  const lastImu=binner.flush();if(lastImu)imuPoints.push(lastImu);
  imuPoints.sort((a,b)=>a.t-b.t);

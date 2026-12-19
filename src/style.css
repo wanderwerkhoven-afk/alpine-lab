@@ -197,3 +197,6 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .turn-duration-center strong{font-size:1.55rem;line-height:1;font-variant-numeric:tabular-nums;color:var(--chart-secondary)}
 .turn-duration-center span+span strong{color:var(--chart-primary)}
 .turn-duration-modes{justify-content:center}
+.session-route-legend{display:flex;flex-wrap:wrap;gap:.45rem 1rem;margin-top:.6rem;color:var(--muted);font-size:.8rem}
+.session-route-legend span{display:inline-flex;align-items:center;gap:.4rem}
+.session-route-legend i{width:1rem;height:.22rem;border-radius:1rem}

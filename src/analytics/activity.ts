@@ -6,7 +6,7 @@ import {SPEED_POSITION_ACCURACY_M} from '../physics/velocity.ts';
  * remains separate from stationary time. Never use visual interpolation. */
 export type ActivityFix={t:number;speed:number|null;altitude:number|null;breakBefore?:boolean};
 export type LiftInterval={start:number;end:number};
-export type ActivityDuration={skiMs:number;liftMs:number;stillMs:number;unknownMs:number;liftIntervals:LiftInterval[]};
+export type ActivityDuration={skiMs:number;liftMs:number;stillMs:number;unknownMs:number;liftIntervals:LiftInterval[];skiIntervals:LiftInterval[]};
 const MAX_GAP=5000;
 export function activityFix(p:Position,speed:number|null,breakBefore:boolean):ActivityFix{
  const measured=p.quality==='accepted'&&Number.isFinite(p.accuracyM)&&p.accuracyM>=0&&p.accuracyM<=SPEED_POSITION_ACCURACY_M?p.speedMps:null;
@@ -45,7 +45,7 @@ function extendLiftIntervals(fixes:readonly ActivityFix[],lift:boolean[]){
 
 export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,runs:readonly SkiRun[]):ActivityDuration{
  const total=Number.isFinite(elapsedMs)?Math.max(0,elapsedMs):0;
- const a:ActivityDuration={skiMs:0,liftMs:0,stillMs:0,unknownMs:total,liftIntervals:[]};
+ const a:ActivityDuration={skiMs:0,liftMs:0,stillMs:0,unknownMs:total,liftIntervals:[],skiIntervals:[]};
  const groups:ActivityFix[][]=[];let group:ActivityFix[]=[];
  for(const p of fixes){
   if(!Number.isFinite(p.t)||p.t<0||p.t>total)continue;
@@ -120,7 +120,12 @@ export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,r
    }
    else if(p.speed!==null&&q.speed!==null){
     if(rest.has(i))a.stillMs+=dt;
-    else if((p.speed+q.speed)/2>=2.5&&(inRun||falling[i]))a.skiMs+=dt;
+    else if((p.speed+q.speed)/2>=2.5&&(inRun||falling[i])){
+     a.skiMs+=dt;
+     const previous=a.skiIntervals.at(-1);
+     if(previous?.end===p.t)previous.end=q.t;
+     else a.skiIntervals.push({start:p.t,end:q.t});
+    }
    }
   }
  }

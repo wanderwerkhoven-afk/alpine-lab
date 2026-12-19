@@ -1,3 +1,4 @@
+import {activityPaths,routeColors} from '../visualization/routeActivity.ts';
 import type {LiftInterval} from '../analytics/activity.ts';
 import {SessionRouteMap} from './SessionRouteMap.tsx';
 import {KpiTrend} from './KpiTrend.tsx';
@@ -70,7 +71,7 @@ function Plot({points,unit,color='--chart-primary',label,smooth=false,height=fal
   const p=nearestObservation(points,at,tolerance);return p?{t:p.t,value:p.y,vertical:(max-p.y)/(max-min)}:{t:at,value:null};
  }}><canvas className="analysis-chart" role="img" aria-label={label+'; tijd sinds start'+(smooth||height?'; vloeiend geïnterpoleerd tussen eerste en laatste meting, lichte zones markeren meetgaten'+(smooth?' of bronwissels':''):'; onderbrekingen niet verbonden')} ref={ref}/></ChartInspector>;
 }
-export function Route({points,compact=false}:{points:RoutePoint[];compact?:boolean}){
+export function Route({points,compact=false,showActivity=false}:{points:RoutePoint[];compact?:boolean;showActivity?:boolean}){
  const ref=useRef<HTMLCanvasElement>(null);
  useEffect(()=>{const c=ref.current;if(!c)return;const paint=()=>{const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;const dpr=window.devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;const x=c.getContext('2d');if(!x)return;x.scale(dpr,dpr);x.fillStyle=canvasColor('--route-bg');x.fillRect(0,0,w,h);
  const gridStep=compact?16:24;
@@ -82,7 +83,13 @@ export function Route({points,compact=false}:{points:RoutePoint[];compact?:boole
  if(!points.length){x.fillStyle=canvasColor('--chart-text');x.font='12px system-ui';x.textAlign='center';x.fillText('Geen geldige GPS-route',w/2,h/2);return;}
  const refLat=points[0].lat,refLon=points[0].lon,rad=Math.PI/180;const projected=points.map(p=>({x:(p.lon-refLon)*Math.cos(refLat*rad),y:p.lat-refLat,breakBefore:p.breakBefore}));let minX=0,maxX=0,minY=0,maxY=0;for(const p of projected){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y)}
  const scale=Math.min((w-32)/Math.max(0.000001,maxX-minX),(h-32)/Math.max(0.000001,maxY-minY)),px=(a:number)=>w/2+(a-(minX+maxX)/2)*scale,py=(a:number)=>h/2-(a-(minY+maxY)/2)*scale;
- x.strokeStyle=canvasColor('--route-line');x.lineWidth=compact?1.8:2.5;x.lineJoin='round';x.beginPath();projected.forEach((p,i)=>{if(!i||p.breakBefore)x.moveTo(px(p.x),py(p.y));else x.lineTo(px(p.x),py(p.y))});x.stroke();x.fillStyle=canvasColor('--route-line');for(const p of [projected[0],projected.at(-1)!]){x.beginPath();x.arc(px(p.x),py(p.y),compact?2:4,0,Math.PI*2);x.fill();}};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,compact]);
+ x.strokeStyle=canvasColor('--route-line');x.lineWidth=compact?1.8:2.5;x.lineJoin='round';x.beginPath();projected.forEach((p,i)=>{if(!i||p.breakBefore)x.moveTo(px(p.x),py(p.y));else x.lineTo(px(p.x),py(p.y))});if(showActivity){
+  for(const path of activityPaths(points)){
+   x.beginPath();x.strokeStyle=routeColors[path.kind];
+   path.indices.forEach((index,i)=>{const p=projected[index];if(i===0)x.moveTo(px(p.x),py(p.y));else x.lineTo(px(p.x),py(p.y));});
+   x.stroke();
+  }
+ }else x.stroke();x.fillStyle=showActivity?routeColors.unknown:canvasColor('--route-line');for(const p of [projected[0],projected.at(-1)!]){x.beginPath();x.arc(px(p.x),py(p.y),compact?2:4,0,Math.PI*2);x.fill();}};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,compact,showActivity]);
  return <canvas className="route-canvas" role="img" aria-label="Lokale GPS-route zonder kaartondergrond; onderbrekingen niet verbonden" ref={ref}/>;
 }
 const shortDuration=(ms:number)=>{
@@ -238,7 +245,7 @@ export function SessionAnalysis({session,close,resume,busy=false}:{session:Sessi
  const a=analysis,preview=session.status==='paused';
  return <section className="session-analysis"><button className="text-button" onClick={close}>{preview?'← Terug naar pauze':'← Alle sessies'}</button><h2 className="page-title">{session.name||(preview?'Tussenstand':'Sessieanalyse')}</h2><p>{new Date(session.startedAt).toLocaleString('nl-NL')} · {preview?'Gepauzeerd':session.status==='stopped'?'Afgerond':'Onderbroken / niet afgerond'} · lokaal</p>
  {preview&&<section className="panel preview-banner"><div className="section-title"><h2>Opname gepauzeerd</h2><span className="pill">Tussenstand</span></div><p>{a?'Meetgegevens tot '+new Date(session.startedAt+a.elapsedMs).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'})+'. ':'De opgeslagen meetgegevens worden gelezen. '}De lopende pauze telt nog niet mee in deze tussenstand. De laatste afdaling kan voorlopig zijn (*).</p>{resume&&<button className="primary full" disabled={busy} onClick={resume}>Hervat opname</button>}</section>}
- {error&&<p role="alert" className="notice err">{error}</p>}{!a&&!error&&<p className="panel">Meetdata laden…</p>}{a&&<><section className="panel route-panel"><div className="section-title"><h2>GPS-route</h2><span className="muted">{a.gpsAccepted} geldige fixes</span></div><SessionRouteMap points={a.route} fallback={<Route points={a.route}/>}/></section>
+ {error&&<p role="alert" className="notice err">{error}</p>}{!a&&!error&&<p className="panel">Meetdata laden…</p>}{a&&<><section className="panel route-panel"><div className="section-title"><h2>GPS-route</h2><span className="muted">{a.gpsAccepted} geldige fixes</span></div><SessionRouteMap points={a.route} fallback={<Route points={a.route} showActivity/>}/></section>
  <div ref={tabsRef} aria-hidden="true"/><div className="analysis-tabs" aria-label="Sessieanalyse">{([['overview','Overzicht'],['runs','Afdalingen'],['turns','Bochten'],['jumps','Sprongen']] as const).map(([k,label])=><button key={k} className={tab===k?'chosen':''} aria-pressed={tab===k} onClick={()=>{if(k==='overview')showOverview();else{setRunIndex(null);setTab(k);}}}>{label}</button>)}</div>
  {tab==='overview'?<><SummaryTiles a={a} selected={runIndex} onSelect={selectRun}/>{runIndex!==null&&<RunDetail a={a} session={session} index={runIndex} onScopeChange={changeScope}/>}
  {runIndex===null&&<><AdventureDuration a={a}/>{a.pauseReasons.length>0&&<section className="panel"><h2>Pauzes</h2>{a.pauseReasons.map(p=><p key={p.t}>{new Date(session.startedAt+p.t).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit"})} · {p.reason}</p>)}</section>}

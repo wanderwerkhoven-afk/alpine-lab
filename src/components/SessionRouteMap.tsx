@@ -1,3 +1,4 @@
+import {activityPaths,routeColors} from '../visualization/routeActivity.ts';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import type {LatLngTuple,Map as LeafletMap} from 'leaflet';
 import type {RoutePoint} from '../analytics/session.ts';
@@ -21,18 +22,17 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
   void Promise.all([import('leaflet'),import('leaflet/dist/leaflet.css')]).then(([L])=>{
    if(disposed)return;
    map=L.map(host,{scrollWheelZoom:false,attributionControl:true});
-   const segments:LatLngTuple[][]=[];
-   for(const point of points){
-    if(point.breakBefore||!segments.length)segments.push([]);
-    segments.at(-1)!.push([point.lat,point.lon]);
-   }
-   const lineOptions={lineCap:'round' as const,lineJoin:'round' as const};
-   L.polyline(segments,{...lineOptions,color:'#fff',weight:7,interactive:false}).addTo(map);
-   const route=L.polyline(segments,{...lineOptions,color:'#215d8a',weight:4,interactive:false}).addTo(map);
-   for(const segment of segments){
-    if(segment.length===1)L.circleMarker(segment[0],{radius:4,color:'#fff',weight:2,fillColor:'#215d8a',fillOpacity:1,interactive:false}).addTo(map);
-   }
-   map.fitBounds(route.getBounds(),{padding:[24,24],maxZoom:16});
+   const coordinates=points.map(({lat,lon}):LatLngTuple=>[lat,lon]);
+   const paths=activityPaths(points);
+   const segments=paths.map(path=>path.indices.map(i=>coordinates[i]));
+   const lineOptions={lineCap:'round' as const,lineJoin:'round' as const,interactive:false};
+   L.polyline(segments,{...lineOptions,color:'#fff',weight:7}).addTo(map);
+   paths.forEach(({kind},i)=>{
+    const segment=segments[i],color=routeColors[kind];
+    if(segment.length===1)L.circleMarker(segment[0],{radius:3,color:'#fff',weight:1,fillColor:color,fillOpacity:1,interactive:false}).addTo(map!);
+    else L.polyline(segment,{...lineOptions,color,weight:4}).addTo(map!);
+   });
+   map.fitBounds(L.latLngBounds(coordinates),{padding:[24,24],maxZoom:16});
    let loaded=false;
    const tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
     maxZoom:19,
@@ -74,5 +74,8 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
   </div>}
   {failed&&<p className="hint" role="status">Kaartachtergrond niet beschikbaar. Je GPS-route staat op het raster.</p>}
   {!showMap&&fallback}
+  {points.length>0&&<div className="session-route-legend" aria-label="Routekleuren">
+   {([['lift','Lift'],['ski','Skiën'],['unknown','Niet ingedeeld']] as const).map(([kind,label])=><span key={kind}><i style={{background:routeColors[kind]}}/>{label}</span>)}
+  </div>}
  </>;
 }

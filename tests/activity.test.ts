@@ -14,7 +14,7 @@ test('separates ski, lift and rest with no double counting',()=>{
 });
 test('unknown, pauses, missing speeds, short zero and flat movement are not rest or skiing',()=>{
  const rows=[...section(0,10,2200,0,null),...section(30,2,2200,0,0,true),...section(50,10,2200,0,4,true)];
- assert.deepEqual(activityDuration(rows,80000,[]),{skiMs:0,liftMs:0,stillMs:0,unknownMs:80000,liftIntervals:[]});
+ assert.deepEqual(activityDuration(rows,80000,[]),{skiMs:0,liftMs:0,stillMs:0,unknownMs:80000,liftIntervals:[],skiIntervals:[]});
 });
 test('gaps never count as activity; near-zero horizontal speed with rising height is not rest',()=>{
  const rows=[...section(0,10,2200,0,0),...section(40,40,2200,2,0,true)];
