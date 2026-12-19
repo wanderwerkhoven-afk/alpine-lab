@@ -41,3 +41,14 @@ test('grey edges on the same cable inherit lift color without joining a detour',
  points[2].estimatedBefore=false;
  assert.ok(kinds().includes('unknown'));
 });
+test('a held position with unclassified fixes can precede a gap on a continuous cable',()=>{
+ const held={lat:47,lon:13} as const;
+ const approach:RoutePoint[]=[{lat:46.998,lon:13},{lat:46.999,lon:13,activity:'lift'},
+  ...Array(25).fill(held),{...held,activity:'lift'}];
+ const jump:RoutePoint={lat:47.002,lon:13,breakBefore:true,liftGapCandidate:true};
+ const after:RoutePoint={lat:47.003,lon:13,activity:'lift'};
+ assert.deepEqual(activityPaths([...approach,jump,after]).find(p=>p.estimated)?.kind,'lift');
+ const grey=approach.slice(0,-1);
+ assert.deepEqual(activityPaths([...grey,jump,after]).find(p=>p.estimated)?.kind,'lift');
+ assert.equal(activityPaths([...grey,{...jump,liftGapCandidate:false},after]).some(p=>p.estimated),false);
+});

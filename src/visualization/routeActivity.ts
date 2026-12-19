@@ -11,7 +11,7 @@ function straightLiftGap(points:readonly RoutePoint[],i:number,end=i){
  let left=i-1,right=end+1;
  // A held GPS position can repeat for dozens of fixes before it jumps.
  // Look for actual movement along the same classified lift on either side.
- while(left>Math.max(0,i-120)&&points[left].activity==='lift'&&!points[left].breakBefore&&!farEnough(points[left],before))left--;
+ while(left>Math.max(0,i-120)&&points[left].activity!=='ski'&&!points[left].breakBefore&&!farEnough(points[left],before))left--;
  while(right<Math.min(points.length-1,end+120)&&points[right+1].activity==='lift'&&!points[right+1].breakBefore&&!farEnough(points[end],points[right]))right++;
  const [gx,gy]=vector(before,points[end]),gap=Math.hypot(gx,gy);
  if(gap===0)return i===end;
@@ -34,7 +34,7 @@ export function activityPaths(points:readonly RoutePoint[]){
  for(let i=1;i<points.length-1;i++){
   if(points[i-1].activity!=='lift'||points[i].activity)continue;
   let end=i;
-  while(end<points.length&&!points[end].activity&&(!points[end].breakBefore||points[end].estimatedBefore))end++;
+  while(end<points.length&&!points[end].activity&&(!points[end].breakBefore||points[end].estimatedBefore||points[end].liftGapCandidate))end++;
   if(end>i&&straightLiftGap(points,i,end-1)){
    for(let j=i;j<end;j++)liftJoins.add(j);
   }
@@ -44,7 +44,7 @@ export function activityPaths(points:readonly RoutePoint[]){
  for(let i=0;i<points.length;i++){
   const p=points[i],previous=paths.at(-1);
   const liftGap=p.liftGapCandidate&&straightLiftGap(points,i);
-  if(i>0&&(p.estimatedBefore||liftGap)){
+  if(i>0&&(p.estimatedBefore||liftGap||(p.breakBefore&&liftJoins.has(i)))){
    const before=points[i-1].activity,after=points[i+1]?.breakBefore?undefined:points[i+1]?.activity;
    paths.push({kind:liftGap||liftJoins.has(i)?'lift':p.activity??(before&&before===after?before:'unknown'),indices:[i-1,i],estimated:true});
    continue;
