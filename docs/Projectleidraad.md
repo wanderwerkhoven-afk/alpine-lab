@@ -85,3 +85,8 @@ TypeScript/JavaScript, browser DeviceMotion/DeviceOrientation/Geolocation, Index
 ## Robuuste activiteitsclassificatie bij matige GPS-nauwkeurigheid
 - Bij geaccepteerde GPS-fixes met horizontale nauwkeurigheid >15 en ≤30 m kan de gerapporteerde snelheid uitsluitend als ondersteunend bewijs voor skiën dienen. Vereist: een reeds bevestigde afdaling, lokale robuuste dalende hoogtetrend, bewegingssnelheid en geen gedetecteerde lift of stilstand. Pauzes, harde GPS-onderbrekingen en ontbrekende waarden worden niet overbrugd.
 - De strikte snelheidsfilter van 15 m blijft ongewijzigd voor snelheids-KPI’s, bochtradius en snelheidsgrafieken. De nieuwe classificatie beïnvloedt skitijd en routekleur, niet de ruwe meetdata of bochtentelling. Verhoog de analysecacheversie zodat bestaande sessies opnieuw worden geanalyseerd.
+
+
+## Stilstand op de routekaart
+- Bewaar de door de bestaande activiteitsclassificatie bevestigde stilstandintervallen. Vouw alleen aaneengesloten GPS-punten met een compacte geografische spreiding (maximaal 30 m rond de mediaan) binnen zo'n interval samen tot één visueel stilstandpunt. Gebruik de coördinaatmediaan en behoud de aankomst- en vertrekroute, tijdsduur en harde meetonderbrekingen. Grote verplaatsingen en niet-ingedeelde periodes zonder stilstandbewijs blijven zichtbaar.
+- De kaart toont een kleine stip met bij aanklikken de duur; het raster en de sessiepreview gebruiken dezelfde opgeschoonde route. Classificatie, afstand, snelheid, ruwe meetdata en bochten blijven ongewijzigd. De kaart is een geschatte weergave.

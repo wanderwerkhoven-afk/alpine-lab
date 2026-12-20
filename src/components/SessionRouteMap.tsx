@@ -3,12 +3,15 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import {routeColors,smoothSkiPath} from '../visualization/routeActivity.ts';
 import {liftDisplayPaths,type LiftWay} from '../visualization/liftMatching.ts';
 import {loadOsmLifts} from '../visualization/osmLifts.ts';
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import type {GeoJSONSource,Map as RouteMap} from 'maplibre-gl';
-import type {FeatureCollection,LineString} from 'geojson';
+import type {FeatureCollection,LineString,Point} from 'geojson';
+import {collapseStationaryRoute,stopDuration} from '../visualization/stationaryRoute.ts';
+import type {LiftInterval} from '../analytics/activity.ts';
 import type {RoutePoint} from '../analytics/session.ts';
 
-export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:ReactNode}){
+export function SessionRouteMap({points:rawPoints,stillIntervals,fallback}:{points:RoutePoint[];stillIntervals:LiftInterval[];fallback:ReactNode}){
+ const {points,markers}=useMemo(()=>collapseStationaryRoute(rawPoints,stillIntervals),[rawPoints,stillIntervals]);
  const container=useRef<HTMLDivElement>(null);
  const viewport=useRef<HTMLDialogElement>(null);
  const [expanded,setExpanded]=useState(false);
@@ -42,6 +45,7 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
    const coordinates=points.map(({lat,lon}):[number,number]=>[lon,lat]);
    const bounds=new M.LngLatBounds(coordinates[0],coordinates[0]);
    for(const coordinate of coordinates)bounds.extend(coordinate);
+   const stops:FeatureCollection<Point,{duration:string}>={type:'FeatureCollection',features:markers.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:stopDuration(p.end-p.start)}}))};
    const routes=(ways:readonly LiftWay[])=>{
     const paths=liftDisplayPaths(points,ways);
     const data:FeatureCollection<LineString,{color:string}>={type:'FeatureCollection',features:paths.flatMap(path=>{
@@ -61,13 +65,23 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
      osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,
       attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
      route:{type:'geojson',data:routes([]).data,tolerance:.12},
+     stops:{type:'geojson',data:stops},
     },layers:[
      {id:'basemap',type:'raster',source:'osm',paint:{'raster-saturation':winterRef.current?-1:0}},
      {id:'route-outline',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':8}},
      {id:'route-color',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':5}},
+     {id:'stop-hit',type:'circle',source:'stops',paint:{'circle-radius':14,'circle-opacity':0}},
+     {id:'stop-markers',type:'circle',source:'stops',paint:{'circle-radius':4.5,'circle-color':'#7d8b99','circle-stroke-width':1.5,'circle-stroke-color':'#fff'}},
     ]},
    });
    mapRef.current=map;
+   map.on('click','stop-hit',event=>{
+    const f=event.features?.[0];if(!map||!f||f.geometry.type!=='Point')return;
+    const [lon,lat]=f.geometry.coordinates;
+    new M.Popup({offset:8,closeButton:true}).setLngLat([lon,lat]).setText('Stilstand · '+String(f.properties?.duration??'')).addTo(map);
+   });
+   map.on('mouseenter','stop-hit',()=>{if(map)map.getCanvas().style.cursor='pointer'});
+   map.on('mouseleave','stop-hit',()=>{if(map)map.getCanvas().style.cursor=''});
    map.addControl(new M.NavigationControl({visualizePitch:false}),'bottom-left');
    map.on('sourcedata',event=>{
     if(!disposed&&event.sourceId==='osm'&&event.tile?.state==='loaded'){
@@ -98,7 +112,7 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
    mapRef.current=null;
    map?.remove();
   };
- },[showMap,points]);
+ },[showMap,points,markers]);
  return <>
   <dialog ref={viewport} className="session-route-viewport" aria-label="GPS-route"
    role={expanded?'dialog':'region'} onClose={()=>setExpanded(false)}>
@@ -125,6 +139,7 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
   {failed&&<p className="hint" role="status">Kaartachtergrond niet beschikbaar. Je GPS-route staat op het raster.</p>}
   {points.length>0&&<div className="session-route-legend" aria-label="Routekleuren">
    {([['lift','Lift'],['ski','Skiën'],['unknown','Niet ingedeeld']] as const).map(([kind,label])=><span key={kind}><i style={{background:routeColors[kind]}}/>{label}</span>)}
+   {markers.length>0&&<span><i className="route-stop-legend"/>Stilstand</span>}
   </div>}
   {showMap&&status==='ready'&&liftStatus!=='idle'&&<p className="hint" role="status">{liftStatus==='matched'?'Liftlijnen uit OpenStreetMap · geschatte kaartweergave':liftStatus==='loading'?'Liftlijnen controleren…':liftStatus==='failed'?'Liftkaartgegevens niet beschikbaar · GPS-route getoond':'Geen zekere liftmatch · GPS-route getoond'}</p>}
  </>;

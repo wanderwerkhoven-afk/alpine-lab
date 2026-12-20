@@ -1,4 +1,5 @@
 import {adventureDuration} from '../analytics/adventure.ts';
+import {collapseStationaryRoute,stopDuration,type StopMarker} from '../visualization/stationaryRoute.ts';
 import {activityPaths,routeColors,smoothLiftPath,smoothSkiPath} from '../visualization/routeActivity.ts';
 import {SessionWeather} from './Weather.tsx';
 import type {LiftInterval} from '../analytics/activity.ts';
@@ -74,7 +75,10 @@ function Plot({points,unit,color='--chart-primary',label,smooth=false,height=fal
   const p=nearestObservation(points,at,tolerance);return p?{t:p.t,value:p.y,vertical:(max-p.y)/(max-min)}:{t:at,value:null};
  }}><canvas className="analysis-chart" role="img" aria-label={label+'; tijd sinds start'+(smooth||height?'; vloeiend geïnterpoleerd tussen eerste en laatste meting, lichte zones markeren meetgaten'+(smooth?' of bronwissels':''):'; onderbrekingen niet verbonden')} ref={ref}/></ChartInspector>;
 }
-export function Route({points,compact=false,showActivity=false}:{points:RoutePoint[];compact?:boolean;showActivity?:boolean}){
+export function Route({points:rawPoints,compact=false,showActivity=false,stillIntervals}:{points:RoutePoint[];compact?:boolean;showActivity?:boolean;stillIntervals?:LiftInterval[]}){
+ const {points,markers}=useMemo(()=>collapseStationaryRoute(rawPoints,stillIntervals),[rawPoints,stillIntervals]);
+ const hitStops=useRef<{x:number;y:number;marker:StopMarker}[]>([]);const [picked,setPicked]=useState<StopMarker|null>(null);
+ useEffect(()=>setPicked(null),[points]);
  const ref=useRef<HTMLCanvasElement>(null);
  useEffect(()=>{const c=ref.current;if(!c)return;const paint=()=>{const w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;const dpr=window.devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;const x=c.getContext('2d');if(!x)return;x.scale(dpr,dpr);x.fillStyle=canvasColor('--route-bg');x.fillRect(0,0,w,h);
  const gridStep=compact?16:24;
@@ -83,6 +87,7 @@ export function Route({points,compact=false,showActivity=false}:{points:RoutePoi
  for(let a=0;a<w;a+=gridStep){x.moveTo(a,0);x.lineTo(a,h);}
  for(let a=0;a<h;a+=gridStep){x.moveTo(0,a);x.lineTo(w,a);}
  x.stroke();x.globalAlpha=1;
+ hitStops.current=[];
  if(!points.length){x.fillStyle=canvasColor('--chart-text');x.font='12px system-ui';x.textAlign='center';x.fillText('Geen geldige GPS-route',w/2,h/2);return;}
  const refLat=points[0].lat,refLon=points[0].lon,rad=Math.PI/180;const projected=points.map(p=>({x:(p.lon-refLon)*Math.cos(refLat*rad),y:p.lat-refLat,breakBefore:p.breakBefore}));let minX=0,maxX=0,minY=0,maxY=0;for(const p of projected){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y)}
  const scale=Math.min((w-32)/Math.max(0.000001,maxX-minX),(h-32)/Math.max(0.000001,maxY-minY)),px=(a:number)=>w/2+(a-(minX+maxX)/2)*scale,py=(a:number)=>h/2-(a-(minY+maxY)/2)*scale;
@@ -97,8 +102,10 @@ export function Route({points,compact=false,showActivity=false}:{points:RoutePoi
    });
    x.stroke();
   }
- }else x.stroke();x.fillStyle=showActivity?routeColors.unknown:canvasColor('--route-line');for(const p of [projected[0],projected.at(-1)!]){x.beginPath();x.arc(px(p.x),py(p.y),compact?2:4,0,Math.PI*2);x.fill();}};paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,compact,showActivity]);
- return <canvas className="route-canvas" role="img" aria-label={showActivity?'Lokale GPS-route met lift- en skistukken':'Lokale GPS-route zonder kaartondergrond'} ref={ref}/>;
+ }else x.stroke();x.fillStyle=showActivity?routeColors.unknown:canvasColor('--route-line');for(const p of [projected[0],projected.at(-1)!]){x.beginPath();x.arc(px(p.x),py(p.y),compact?2:4,0,Math.PI*2);x.fill();}
+ if(showActivity&&!compact){for(const marker of markers){const xx=px((marker.lon-refLon)*Math.cos(refLat*rad)),yy=py(marker.lat-refLat);x.beginPath();x.arc(xx,yy,4.5,0,Math.PI*2);x.fillStyle=routeColors.unknown;x.fill();x.strokeStyle='#fff';x.lineWidth=1.5;x.stroke();hitStops.current.push({x:xx,y:yy,marker});}}
+ };paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,markers,compact,showActivity]);
+ return <><canvas className="route-canvas" role="img" aria-label={showActivity?'Lokale GPS-route met lift-, ski- en stilstandmomenten':'Lokale GPS-route zonder kaartondergrond'} ref={ref} onClick={showActivity&&!compact?event=>{const rect=event.currentTarget.getBoundingClientRect();const hit=hitStops.current.find(p=>Math.hypot(p.x-(event.clientX-rect.left),p.y-(event.clientY-rect.top))<=14);setPicked(hit?.marker??null)}:undefined}/>{picked&&<span className="route-stop-tooltip" role="status">Stilstand · {stopDuration(picked.end-picked.start)}</span>}</>;
 }
 const shortDuration=(ms:number)=>{
  const s=Math.floor(Math.max(0,ms)/1000),h=Math.floor(s/3600),m=Math.floor(s/60)%60;
@@ -303,7 +310,7 @@ export function SessionAnalysis({session,close,resume,busy=false,weatherEnabled=
  const a=analysis,preview=session.status==='paused';
  return <section className="session-analysis"><button className="text-button" onClick={close}>{preview?'← Terug naar pauze':'← Alle sessies'}</button><h2 className="page-title">{session.name||(preview?'Tussenstand':'Sessieanalyse')}</h2><p>{new Date(session.startedAt).toLocaleString('nl-NL')} · {preview?'Gepauzeerd':session.status==='stopped'?'Afgerond':'Onderbroken / niet afgerond'} · lokaal</p>
  {preview&&<section className="panel preview-banner"><div className="section-title"><h2>Opname gepauzeerd</h2><span className="pill">Tussenstand</span></div><p>{a?'Meetgegevens tot '+new Date(session.startedAt+a.elapsedMs).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'})+'. ':'De opgeslagen meetgegevens worden gelezen. '}De lopende pauze telt nog niet mee in deze tussenstand. De laatste afdaling kan voorlopig zijn (*).</p>{resume&&<button className="primary full" disabled={busy} onClick={resume}>Hervat opname</button>}</section>}
- {error&&<p role="alert" className="notice err">{error}</p>}{!a&&!error&&<p className="panel">Meetdata laden…</p>}{a&&<><section className="panel route-panel"><div className="section-title"><h2>GPS-route</h2><span className="muted">{a.gpsAccepted} geldige fixes</span></div><SessionRouteMap points={a.route} fallback={<Route points={a.route} showActivity/>}/></section>
+ {error&&<p role="alert" className="notice err">{error}</p>}{!a&&!error&&<p className="panel">Meetdata laden…</p>}{a&&<><section className="panel route-panel"><div className="section-title"><h2>GPS-route</h2><span className="muted">{a.gpsAccepted} geldige fixes</span></div><SessionRouteMap points={a.route} stillIntervals={a.activity.stillIntervals} fallback={<Route points={a.route} stillIntervals={a.activity.stillIntervals} showActivity/>}/></section>
  <div ref={tabsRef} aria-hidden="true"/><div className="analysis-tabs" aria-label="Sessieanalyse">{([['overview','Overzicht'],['runs','Afdalingen'],['turns','Bochten'],['jumps','Sprongen']] as const).map(([k,label])=><button key={k} className={tab===k?'chosen':''} aria-pressed={tab===k} onClick={()=>{if(k==='overview')showOverview();else{setRunIndex(null);setTab(k);}}}>{label}</button>)}</div>
  {tab==='overview'?<><SummaryTiles a={a} selected={runIndex} onSelect={selectRun}/>{runIndex!==null&&<RunDetail a={a} session={session} index={runIndex} onScopeChange={changeScope}/>}
  {runIndex===null&&<><AdventureDuration a={a}/><PauseTimeline a={a} session={session}/>{(session.status==='stopped'||session.status==='interrupted')&&<SessionWeather key={session.id} session={session} analysis={a} enabled={weatherEnabled}/> }

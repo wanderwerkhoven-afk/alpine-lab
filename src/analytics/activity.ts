@@ -6,7 +6,7 @@ import {SPEED_POSITION_ACCURACY_M} from '../physics/velocity.ts';
  * remains separate from stationary time. Never use visual interpolation. */
 export type ActivityFix={t:number;speed:number|null;altitude:number|null;weakSpeed?:number|null;breakBefore?:boolean};
 export type LiftInterval={start:number;end:number};
-export type ActivityDuration={skiMs:number;liftMs:number;stillMs:number;unknownMs:number;liftIntervals:LiftInterval[];skiIntervals:LiftInterval[]};
+export type ActivityDuration={skiMs:number;liftMs:number;stillMs:number;unknownMs:number;liftIntervals:LiftInterval[];skiIntervals:LiftInterval[];stillIntervals:LiftInterval[]};
 const MAX_GAP=5000;
 const MAX_SKI_CONNECTOR_MS=45000;
 export function activityFix(p:Position,speed:number|null,breakBefore:boolean):ActivityFix{
@@ -71,7 +71,7 @@ function gradualDescent(fixes:readonly ActivityFix[],lift:readonly boolean[]){
 
 export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,runs:readonly SkiRun[]):ActivityDuration{
  const total=Number.isFinite(elapsedMs)?Math.max(0,elapsedMs):0;
- const a:ActivityDuration={skiMs:0,liftMs:0,stillMs:0,unknownMs:total,liftIntervals:[],skiIntervals:[]};
+ const a:ActivityDuration={skiMs:0,liftMs:0,stillMs:0,unknownMs:total,liftIntervals:[],skiIntervals:[],stillIntervals:[]};
  const groups:ActivityFix[][]=[];let group:ActivityFix[]=[];
  for(const p of fixes){
   if(!Number.isFinite(p.t)||p.t<0||p.t>total)continue;
@@ -176,7 +176,12 @@ export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,r
     const previous=a.liftIntervals.at(-1);
     if(previous?.end===p.t)previous.end=q.t;
     else a.liftIntervals.push({start:p.t,end:q.t});
-   }else if(speed!==null&&rest.has(i))a.stillMs+=dt;
+   }else if(speed!==null&&rest.has(i)){
+    a.stillMs+=dt;
+    const previous=a.stillIntervals.at(-1);
+    if(previous?.end===p.t)previous.end=q.t;
+    else a.stillIntervals.push({start:p.t,end:q.t});
+   }
   }
  }
  a.unknownMs=Math.max(0,total-a.skiMs-a.liftMs-a.stillMs);

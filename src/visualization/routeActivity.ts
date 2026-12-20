@@ -126,7 +126,7 @@ export function smoothSkiPath(points:readonly RoutePoint[]):readonly RoutePoint[
   const ax=(b.lon-a.lon)*lonScale,ay=(b.lat-a.lat)*metersPerDegree;
   const bx=(c.lon-b.lon)*lonScale,by=(c.lat-b.lat)*metersPerDegree;
   const incoming=Math.hypot(ax,ay),outgoing=Math.hypot(bx,by);
-  if(incoming<.5||outgoing<.5||(ax*bx+ay*by)/(incoming*outgoing)>.995){
+  if(b.stationary||incoming<.5||outgoing<.5||(ax*bx+ay*by)/(incoming*outgoing)>.995){
    result.push(b);continue;
   }
   const trim=Math.min(6,incoming*.35,outgoing*.35);
