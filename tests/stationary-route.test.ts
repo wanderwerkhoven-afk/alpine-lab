@@ -32,3 +32,38 @@ test('ski smoothing preserves a stationary anchor',()=>{
  assert.ok(smoothSkiPath(pts).includes(pts[1]));
  assert.ok(activityPaths(pts).some(p=>p.kind==='ski'));
 });
+
+// Anonymized local-coordinate fixtures, no personal GPS trace or timestamps.
+const local=(xy:number[][],speed:(number|null)[],ski:number[]):RoutePoint[]=>xy.map(([x,y],i)=>({
+ lat:47+y/111195,lon:13+x/(111195*Math.cos(47*Math.PI/180)),elapsedMs:i*1000,
+ gpsAccuracyM:4.7,reportedSpeedMps:speed[i]??null,...(ski.includes(i)?{activity:'ski' as const}:{}),
+}));
+test('compact repeated loop with missing speed between ski edges is removed without inventing a stop',()=>{
+ const p=local([[-8,4],[-1,0],[1,0],[1,1],[1,2],[2,3],[3,2],[2,1],[1,2],[-1,3],[-3,3],[-5,0]],
+  [4,3,null,null,null,null,null,null,null,null,1.4,2],[0,1,10,11]);
+ const original=JSON.stringify(p),result=collapseStationaryRoute(p);
+ assert.equal(result.markers.length,0);assert.deepEqual(result.points.map(p=>p.elapsedMs),[0,1000,10000,11000]);
+ assert.equal(result.points[1].activity,'ski');assert.equal(JSON.stringify(p),original);
+ // Never hide observed fast movement, a gap, sustained strong IMU motion,
+ // or a lift merely because its geometry happens to self-intersect.
+ for(const patch of [{reportedSpeedMps:5},{breakBefore:true},{estimatedBefore:true},{liftGapCandidate:true},{activity:'lift' as const}]){
+  const modified=p.map((q,i)=>i===5?{...q,...patch}:q);
+  assert.deepEqual(collapseStationaryRoute(modified).points,modified);
+ }
+ const moving=p.map((q,i)=>i>=2&&i<=8?{...q,strongMotion:true}:q);
+ assert.deepEqual(collapseStationaryRoute(moving).points,moving);
+ const linear=p.map((q,i)=>({...q,lat:47,lon:13+i/111195}));
+ assert.deepEqual(collapseStationaryRoute(linear).points,linear);
+});
+test('confirmed stop anchor absorbs adjacent local drift but keeps measured duration and relocation',()=>{
+ const p=local([[-6,0],[-1,0],[0,0],[.5,0],[0,.5],[.5,.5],[0,0],[.5,0],[0,1],[1,2],[1,3],[0,4],[-5,9],[-8,10],[-8,11],[-9,10],[-9,8],[-7,10],[-8,11],[-9,9],[-12,8]],
+ [3,null,0,0,0,0,0,0,null,null,null,null,1,2,1.2,null,null,null,null,null,2],
+ [0,13,14,20]);
+ const result=collapseStationaryRoute(p,[{start:2000,end:7000}]);
+ assert.equal(result.markers.length,1);
+ assert.equal(result.markers[0].start,2000);assert.equal(result.markers[0].end,7000);
+ assert.equal(result.points.filter(p=>p.stationary).length,1);
+ assert.ok(result.points.some(p=>p.elapsedMs===12000),'real relocation is preserved');
+ assert.ok(!result.points.some(p=>p.elapsedMs===10000),'adjacent stop drift removed');
+ assert.ok(!result.points.some(p=>p.elapsedMs===17000),'second compact loop removed');
+});

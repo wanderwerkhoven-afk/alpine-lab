@@ -8,7 +8,7 @@ import type {Sample,Motion,Position,Session} from '../sensors/types.ts';
 import {segmentDistance,finite,haversine} from '../physics/metrics.ts';
 import {gpsQuality,lowPass} from '../physics/pocket.ts';
 export type PlotPoint={t:number;y:number;breakBefore?:boolean;fixTimestampMs?:number};
-export type RoutePoint={lat:number;lon:number;elapsedMs?:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;stationary?:boolean;activity?:'lift'|'ski'};
+export type RoutePoint={lat:number;lon:number;elapsedMs?:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;stationary?:boolean;gpsAccuracyM?:number;reportedSpeedMps?:number|null;strongMotion?:boolean;activity?:'lift'|'ski'};
 export type Analysis={activity:ActivityDuration;restReferences:RestReference[];count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;pauseIntervals:{start:number;end:number;open?:boolean}[];speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];filteredLoad:PlotPoint[];pauseReasons:{t:number;reason:string}[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>;imuTurns:ImuTurnAnalysis};
 export type AnalysisSample=Sample|(Pick<Motion,"kind"|"elapsedMs"|"gLoad"|"phase">)|{kind:"imu-bin";elapsedMs:number;imu:ImuPoint};
 const MAX_TERMINAL_PAUSE_MS=10*60*1000;
@@ -122,6 +122,7 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
    haversine(previous,sample)<=500;
   routeTimes.push(t);
   a.route.push({lat:sample.latitude,lon:sample.longitude,elapsedMs:t,breakBefore:!connected,
+   gpsAccuracyM:sample.accuracyM,reportedSpeedMps:sample.speedMps,
    ...(estimatedBefore?{estimatedBefore:true}:{}),
    ...(plausibleGap||shortPositionJump?{liftGapCandidate:true}:{})});previous=sample;
  }
@@ -165,6 +166,19 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
  a.turnAnalysis=detectGpsTurns(turnFixes);
  const lastImu=binner.flush();if(lastImu)imuPoints.push(lastImu);
  imuPoints.sort((a,b)=>a.t-b.t);
+ // Map cleanup can veto a compact GPS cluster when sustained IMU motion
+ // supports real movement. Missing IMU is not treated as stillness.
+ let imuIndex=0;
+ for(let i=1;i<a.route.length;i++){
+  const from=routeTimes[i-1],to=routeTimes[i];
+  while(imuIndex<imuPoints.length&&imuPoints[imuIndex].t<from)imuIndex++;
+  let n=0,strong=0;
+  while(imuIndex<imuPoints.length&&imuPoints[imuIndex].t<to){
+   const p=imuPoints[imuIndex++];n++;
+   if(p.horizontal>=2.5&&p.gyro>=40)strong++;
+  }
+  if(to-from<=5000&&n>=Math.max(3,(to-from)/100))a.route[i].strongMotion=strong/n>=.5;
+ }
  a.imuTurns=detectImuTurns(imuPoints,a.speed,a.runAnalysis.runs,turnFixes);
  return a;
 }
