@@ -1,6 +1,6 @@
 import type {RoutePoint} from '../analytics/session.ts';
 import type {LiftInterval} from '../analytics/activity.ts';
-export type StopMarker={lat:number;lon:number;start:number;end:number};
+export type StopMarker={lat:number;lon:number;start:number;end:number;durationMs?:number};
 const MIN_STOP_MS=5000,MAX_RADIUS_M=30,MAX_EDGE_GAP_MS=5000;
 const median=(values:number[])=>{const s=[...values].sort((a,b)=>a-b),mid=Math.floor(s.length/2);return s.length%2?s[mid]:(s[mid-1]+s[mid])/2};
 const distance=(a:Pick<RoutePoint,'lat'|'lon'>,b:Pick<RoutePoint,'lat'|'lon'>)=>Math.hypot((a.lat-b.lat)*111195,(a.lon-b.lon)*111195*Math.cos(a.lat*Math.PI/180));
@@ -40,39 +40,75 @@ function collapseUncertainLoops(points:readonly RoutePoint[]):RoutePoint[]{
  return out;
 }
 
-/** Display only: collapse a confirmed, geographically compact stop. Extend
- * its visual anchor over nearby slow/missing-speed fixes, but retain the
- * original confirmed marker duration. Never join a recording break. */
+type StopGroup={first:number;last:number;start:number;end:number;durationMs:number;confirmed:RoutePoint[]};
+/** Group temporally adjacent confirmed stops BEFORE simplifying the geometry.
+ * The between-stop time is not included in the measured stop duration. */
+function stopGroups(points:readonly RoutePoint[],intervals:readonly LiftInterval[]):StopGroup[]{
+ const byTime=new Map(points.map((p,i)=>[p.elapsedMs,i]));
+ const groups:StopGroup[]=[];
+ for(const {start,end} of intervals){
+  if(!Number.isFinite(start)||!Number.isFinite(end)||end-start<MIN_STOP_MS)continue;
+  const first=byTime.get(start),last=byTime.get(end);
+  if(first===undefined||last===undefined||last-first<2)continue;
+  const confirmed=points.slice(first,last+1),c=center(confirmed);
+  if(confirmed.some((p,i)=>!Number.isFinite(p.lat)||!Number.isFinite(p.lon)||(i>0&&!connected(confirmed[i-1],p))||distance(c,p)>MAX_RADIUS_M))continue;
+  const prev=groups.at(-1);
+  if(prev&&first>prev.last&&start-prev.end<=30000){
+   const joined=[...prev.confirmed,...confirmed],anchor=center(joined);
+   const bridge=points.slice(prev.last+1,first+1);
+   // No chaining across distant locations, actual skiing/lift travel or
+   // missing records. The whole cluster must stay inside one local zone.
+   if(distance(center(prev.confirmed),c)<=10&&joined.every(p=>distance(anchor,p)<=12)&&
+     bridge.every((p,i)=>connected(points[prev.last+i],p)&&p.activity!=='lift'&&accuracy(p)&&slow(p,1.5)&&distance(anchor,p)<=12)&&
+     bridge.filter(p=>p.strongMotion).length<Math.max(1,bridge.length*.3)){
+    prev.last=last;prev.end=end;prev.durationMs+=end-start;prev.confirmed=joined;continue;
+   }
+  }
+  groups.push({first,last,start,end,durationMs:end-start,confirmed});
+ }
+ return groups;
+}
+
+/** Display only: one anchor for one local stop zone, including low-speed
+ * approach/departure jitter. Never bridge recording gaps or lift travel. */
 export function collapseStationaryRoute(points:readonly RoutePoint[],intervals:readonly LiftInterval[]=[]):{points:RoutePoint[];markers:StopMarker[]}{
  const display:RoutePoint[]=[],markers:StopMarker[]=[];let cursor=0;
- for(let k=0;k<intervals.length;k++){
-  const {start,end}=intervals[k];
-  if(!Number.isFinite(start)||!Number.isFinite(end)||end-start<MIN_STOP_MS)continue;
-  while(cursor<points.length&&(points[cursor].elapsedMs??-Infinity)<start)display.push(points[cursor++]);
-  if(points[cursor]?.elapsedMs!==start)continue;
-  let last=cursor;
-  while(last+1<points.length&&(points[last+1].elapsedMs??Infinity)<=end)last++;
-  if(points[last]?.elapsedMs!==end||last-cursor<2)continue;
-  const cluster=points.slice(cursor,last+1);
-  if(cluster.some((p,i)=>!Number.isFinite(p.lat)||!Number.isFinite(p.lon)||(i>0&&!connected(cluster[i-1],p))))continue;
-  const c=center(cluster);
-  if(cluster.some(p=>distance(c,p)>MAX_RADIUS_M))continue;
+ const groups=stopGroups(points,intervals);
+ for(let k=0;k<groups.length;k++){
+  const group=groups[k],c=center(group.confirmed);
+  if(group.first<cursor)continue;
+  while(cursor<group.first)display.push(points[cursor++]);
+  let first=group.first,last=group.last;
+  const nextStop=groups[k+1]?.first??points.length;
+  const local=(p:RoutePoint,approach:boolean)=>{
+   if(p.activity==='lift'||!accuracy(p))return false;
+   const d=distance(c,p),r=Math.min(16,3.5*p.gpsAccuracyM!);
+   // The final few fixes of a ski approach can already be within positional
+   // uncertainty even while the delayed GNSS speed is still nonzero.
+   return d<=r&&(slow(p,2.2)&&(!p.strongMotion||slow(p,1.5))||
+     approach&&d<=p.gpsAccuracyM!&&slow(p,3.5)&&!p.strongMotion);
+  };
+  // Broader cleanup only in a ski context, never in the lift queue or
+  // at an arbitrary unclassified stop. Keep the whole raw interval intact.
+  let lo=first,hi=last;
+  while(lo>0&&group.start-points[lo-1].elapsedMs!<=15000&&connected(points[lo-1],points[lo])&&local(points[lo-1],true))lo--;
+  while(hi+1<points.length-1&&hi+1<nextStop&&points[hi+1].elapsedMs!-group.end<=45000&&connected(points[hi],points[hi+1])&&local(points[hi+1],false))hi++;
+  const skiContext=lo>0&&points[lo-1].activity==='ski'&&points[hi+1]?.activity==='ski'&&connected(points[hi],points[hi+1]);
+  // Where no ski context exists, only absorb nearby unclassified drift.
   const eligible=(p:RoutePoint)=>!p.activity&&accuracy(p)&&slow(p,1)&&!p.strongMotion&&distance(c,p)<=Math.min(10,p.gpsAccuracyM!*1.15);
-  // Keep the marker at the robust measured stop center. Do not absorb real
-  // relocation, a subsequent confirmed stop, or an adjacent ski/lift edge.
-  let first=cluster[0];
-  while(display.length){
+  while(display.length&&first>0){
    const p=display.at(-1)!;
-   if(p.stationary||start-p.elapsedMs!>10000||!connected(p,first)||!eligible(p))break;
-   first=display.pop()!;
+   if(p.stationary||p.elapsedMs!==points[first-1].elapsedMs||!connected(p,points[first])||
+     !(skiContext?first>lo:group.start-p.elapsedMs!<=10000&&eligible(p)))break;
+   display.pop();first--;
   }
-  while(last+1<points.length){
-   const p=points[last+1];
-   if(p.elapsedMs!>= (intervals[k+1]?.start??Infinity)||p.elapsedMs!-end>30000||!connected(points[last],p)||!eligible(p))break;
-   last++;
-  }
-  display.push({...first,...c,stationary:true});
-  markers.push({...c,start,end});
+  while(last+1<nextStop&&last+1<points.length&&connected(points[last],points[last+1])&&
+    (skiContext?last<hi:points[last+1].elapsedMs!-group.end<=30000&&eligible(points[last+1])))last++;
+  const anchor={...points[first],...c,stationary:true};
+  // This is a geometric connection, not extra classified ski time.
+  if(skiContext&&display.at(-1)?.activity==='ski'&&points[last+1]?.activity==='ski')anchor.activity='ski';
+  display.push(anchor);
+  markers.push({...c,start:group.start,end:group.end,durationMs:group.durationMs});
   cursor=last+1;
  }
  while(cursor<points.length)display.push(points[cursor++]);

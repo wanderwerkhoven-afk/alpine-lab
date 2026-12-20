@@ -55,7 +55,7 @@ test('compact repeated loop with missing speed between ski edges is removed with
  const linear=p.map((q,i)=>({...q,lat:47,lon:13+i/111195}));
  assert.deepEqual(collapseStationaryRoute(linear).points,linear);
 });
-test('confirmed stop anchor absorbs adjacent local drift but keeps measured duration and relocation',()=>{
+test('confirmed stop anchor absorbs slow local approaches and preserves actual endpoints and duration',()=>{
  const p=local([[-6,0],[-1,0],[0,0],[.5,0],[0,.5],[.5,.5],[0,0],[.5,0],[0,1],[1,2],[1,3],[0,4],[-5,9],[-8,10],[-8,11],[-9,10],[-9,8],[-7,10],[-8,11],[-9,9],[-12,8]],
  [3,null,0,0,0,0,0,0,null,null,null,null,1,2,1.2,null,null,null,null,null,2],
  [0,13,14,20]);
@@ -63,7 +63,28 @@ test('confirmed stop anchor absorbs adjacent local drift but keeps measured dura
  assert.equal(result.markers.length,1);
  assert.equal(result.markers[0].start,2000);assert.equal(result.markers[0].end,7000);
  assert.equal(result.points.filter(p=>p.stationary).length,1);
- assert.ok(result.points.some(p=>p.elapsedMs===12000),'real relocation is preserved');
+ assert.deepEqual(result.points.at(-1),p.at(-1),'departure endpoint is preserved');
+ assert.ok(result.points.some(q=>q.stationary&&q.activity==='ski'),'blue route continues through the anchor');
  assert.ok(!result.points.some(p=>p.elapsedMs===10000),'adjacent stop drift removed');
  assert.ok(!result.points.some(p=>p.elapsedMs===17000),'second compact loop removed');
+});
+
+test('two nearby stationary intervals become one visual stop with only confirmed time summed',()=>{
+ const p=local([[-20,0],[-8,1],[-1,0],[0,0],[.5,0],[0,0],[.5,0],[0,0],[1,1],[2,1],[2,2],[2,1],[2,2],[2,1],[2,1],[2,1],[3,2],[8,3],[20,5]],
+ [8,4,1,0,0,0,0,0,.7,0,0,0,0,0,0,0,.9,2,5],[0,1,2,17,18]);
+ const intervals=[{start:2000,end:7000},{start:9000,end:15000}];
+ const original=JSON.stringify(p),result=collapseStationaryRoute(p,intervals);
+ assert.equal(result.markers.length,1);assert.equal(result.markers[0].durationMs,11000);
+ assert.equal(result.markers[0].end-result.markers[0].start,13000);
+ assert.equal(result.points.filter(p=>p.stationary).length,1);
+ assert.ok(result.points.every(p=>p.activity==='ski'),'no grey line inside the ski stop zone');
+ assert.equal(JSON.stringify(p),original);
+ for(const patch of [{breakBefore:true},{reportedSpeedMps:5},{activity:'lift' as const}]){
+  const modified=p.map((q,i)=>i===8?{...q,...patch}:q);
+  assert.equal(collapseStationaryRoute(modified,intervals).markers.length,2);
+ }
+ const distant=p.map((q,i)=>i>=9?{...q,lon:q.lon+.001}:q);
+ assert.equal(collapseStationaryRoute(distant,intervals).markers.length,2);
+ const later=p.map((q,i)=>i>=9?{...q,elapsedMs:q.elapsedMs!+60000}:q);
+ assert.equal(collapseStationaryRoute(later,[intervals[0],{start:69000,end:75000}]).markers.length,2);
 });

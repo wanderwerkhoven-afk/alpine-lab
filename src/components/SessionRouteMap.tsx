@@ -45,7 +45,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,fallback}:{poin
    const coordinates=points.map(({lat,lon}):[number,number]=>[lon,lat]);
    const bounds=new M.LngLatBounds(coordinates[0],coordinates[0]);
    for(const coordinate of coordinates)bounds.extend(coordinate);
-   const stops:FeatureCollection<Point,{duration:string}>={type:'FeatureCollection',features:markers.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:stopDuration(p.end-p.start)}}))};
+   const stops:FeatureCollection<Point,{duration:string}>={type:'FeatureCollection',features:markers.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:stopDuration(p.durationMs??p.end-p.start)}}))};
    const routes=(ways:readonly LiftWay[])=>{
     const paths=liftDisplayPaths(points,ways);
     const data:FeatureCollection<LineString,{color:string}>={type:'FeatureCollection',features:paths.flatMap(path=>{
