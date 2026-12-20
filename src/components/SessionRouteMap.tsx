@@ -5,7 +5,7 @@ import {liftDisplayPaths,type LiftWay} from '../visualization/liftMatching.ts';
 import {loadOsmLifts} from '../visualization/osmLifts.ts';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import type {GeoJSONSource,Map as RouteMap} from 'maplibre-gl';
-import type {FeatureCollection,Geometry} from 'geojson';
+import type {FeatureCollection,LineString} from 'geojson';
 import type {RoutePoint} from '../analytics/session.ts';
 
 export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:ReactNode}){
@@ -44,10 +44,10 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
    for(const coordinate of coordinates)bounds.extend(coordinate);
    const routes=(ways:readonly LiftWay[])=>{
     const paths=liftDisplayPaths(points,ways);
-    const data:FeatureCollection<Geometry,{color:string}>={type:'FeatureCollection',features:paths.flatMap(path=>{
+    const data:FeatureCollection<LineString,{color:string}>={type:'FeatureCollection',features:paths.flatMap(path=>{
      const coords=path.points.map(({lat,lon})=>[lon,lat]);
-     if(!coords.length)return [];
-     const geometry:Geometry=coords.length===1?{type:'Point',coordinates:coords[0]}:{type:'LineString',coordinates:coords};
+     if(coords.length<2)return [];
+     const geometry:LineString={type:'LineString',coordinates:coords};
      return [{type:'Feature',geometry,properties:{color:routeColors[path.kind]}}];
     })};
     return {data,matched:paths.some(path=>path.matched)};
@@ -64,7 +64,6 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
      {id:'basemap',type:'raster',source:'osm',paint:{'raster-saturation':winterRef.current?-1:0}},
      {id:'route-outline',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':8}},
      {id:'route-color',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':5}},
-     {id:'route-points',type:'circle',source:'route',paint:{'circle-color':['get','color'],'circle-radius':3,'circle-stroke-width':1,'circle-stroke-color':'#fff'}},
     ]},
    });
    mapRef.current=map;
