@@ -1,5 +1,6 @@
 import {DYNAMIC_MARKER,readReference,type RestReference} from '../physics/dynamicCalibration.ts';
 import {activityDuration,activityFix,type ActivityDuration,type ActivityFix} from './activity.ts';
+import {recoverSkiActivity,recoverSkiRuns,type RecoveryFix} from './skiRecovery.ts';
 import {RunDetector,type RunAnalysis} from './runs.ts';
 import {VelocityEngine,type SpeedSource} from '../physics/velocity.ts';
 import {detectGpsTurns} from './turns.ts';
@@ -39,6 +40,7 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
  const runs=new RunDetector();let filterG:number|null=null,filterT:number|null=null;
  const routeTimes:number[]=[];
  const turnFixes:(Position|null)[]=[];const activityFixes:ActivityFix[]=[];let activityBreak=true,activityPaused=false;
+ const recoveryFixes:RecoveryFix[]=[];let recoveryBreak=true;
  let previous:Position|null=null,previousFix:number|null=null,baseline:number|null=null,lastMotion:number|null=null,pauseStart:number|null=null,pausedTime=0,pauseSeen=false,baselineMotion=true,distanceBreak=true,pocketValid=false;
  const sorted=[...samples].sort((a,b)=>a.elapsedMs-b.elapsedMs);
  const cutoff=terminalPauseCutoff(session,sorted);
@@ -48,7 +50,7 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
   if(sample.kind==='imu-bin'){if(session.pocket)imuPoints.push(sample.imu);continue;}
   if(sample.kind==='marker'){
    if(sample.label==='pause')activityPaused=true;else if(sample.label==='resume'||sample.label==='start')activityPaused=false;
-   if(['pause','resume','page_hidden','page_visible','recording_recovered','stop','start'].includes(sample.label)||sample.label.startsWith('gps_error_'))activityBreak=true;
+   if(['pause','resume','page_hidden','page_visible','recording_recovered','stop','start'].includes(sample.label)||sample.label.startsWith('gps_error_')){activityBreak=true;recoveryBreak=true;}
    if(sample.label.startsWith(DYNAMIC_MARKER)||sample.label.startsWith('calibration_result:')){const ref=readReference(sample.label);if(ref){const p=binner.boundary();if(p)imuPoints.push(p);bias=ref.rotationBias;if(sample.label.startsWith(DYNAMIC_MARKER))a.restReferences.push(ref);}}
    if(sample.label==='calibration_complete')pocketValid=true;
    if(sample.label.startsWith('pause_reason:')&&pauseStart!==null){try{const reason=JSON.parse(sample.label.slice('pause_reason:'.length));if(typeof reason==='string'){a.pauseReasons=a.pauseReasons.filter(r=>r.t!==pauseStart);if(reason.trim())a.pauseReasons.push({t:pauseStart,reason});}}catch{/* malformed marker */}}
@@ -88,6 +90,19 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
   if(sample.kind!=='gps')continue;
   const quality=sample.quality??gpsQuality(sample,previousFix);
   if(Number.isFinite(sample.fixTimestampMs)&&(previousFix===null||sample.fixTimestampMs>previousFix))previousFix=sample.fixTimestampMs;
+  // Keep moderately inaccurate but fresh fixes for classification only.
+  const age=sample.timestampMs-sample.fixTimestampMs;
+  if(!activityPaused&&(quality==='accepted'||quality==='poor_accuracy')&&
+     Number.isFinite(age)&&age>=-1000&&age<=5000&&
+     Number.isFinite(sample.accuracyM)&&sample.accuracyM>=0&&sample.accuracyM<=45&&
+     Number.isFinite(sample.latitude)&&Math.abs(sample.latitude)<=90&&Number.isFinite(sample.longitude)&&Math.abs(sample.longitude)<=180&&
+     sample.altitudeM!==null&&Number.isFinite(sample.altitudeM)&&sample.altitudeAccuracyM!==null&&
+     Number.isFinite(sample.altitudeAccuracyM)&&sample.altitudeAccuracyM>=0&&sample.altitudeAccuracyM<=15){
+   const prev=recoveryFixes.at(-1)?.position;
+   if(!prev||sample.elapsedMs>prev.elapsedMs&&sample.fixTimestampMs>prev.fixTimestampMs){
+    recoveryFixes.push({position:{...sample,quality},breakBefore:recoveryBreak});recoveryBreak=false;
+   }
+  }else if(quality!=='duplicate'&&quality!=='out_of_order')recoveryBreak=true;
   runs.update({...sample,quality});
   const {reading}=velocity.update({...sample,quality});
   if(reading){a.speed.push({t,y:reading.mps*3.6,fixTimestampMs:reading.fixTimestampMs,breakBefore:reading.breakBefore||a.speed.length===0});a.speedSources[reading.source]++;}
@@ -135,7 +150,10 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
  a.speedMax=velocity.peakMps===null?null:velocity.peakMps*3.6;
  if(session.status==='paused')a.runAnalysis=runs.preview(a.elapsedMs);
  else{if(session.status==='stopped')runs.finish(a.elapsedMs);else runs.gap();a.runAnalysis=runs.result();}
- a.activity=activityDuration(activityFixes,a.elapsedMs,a.runAnalysis.runs);
+ const lastImu=binner.flush();if(lastImu)imuPoints.push(lastImu);
+ imuPoints.sort((a,b)=>a.t-b.t);
+ a.activity=recoverSkiActivity(activityDuration(activityFixes,a.elapsedMs,a.runAnalysis.runs),recoveryFixes,imuPoints);
+ a.runAnalysis=recoverSkiRuns(a.runAnalysis,a.activity,recoveryFixes,imuPoints);
  for(const kind of ['lift','ski'] as const){
   const intervals=kind==='lift'?a.activity.liftIntervals:a.activity.skiIntervals;
   let index=0;
@@ -164,8 +182,6 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
   skiEdge=i;
  }
  a.turnAnalysis=detectGpsTurns(turnFixes);
- const lastImu=binner.flush();if(lastImu)imuPoints.push(lastImu);
- imuPoints.sort((a,b)=>a.t-b.t);
  // Map cleanup can veto a compact GPS cluster when sustained IMU motion
  // supports real movement. Missing IMU is not treated as stillness.
  let imuIndex=0;

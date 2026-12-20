@@ -208,7 +208,7 @@ function RunDetail({a,session,index,onScopeChange}:{a:Analysis;session:Session;i
   <div className="metrics"><Tile name="Afstand · GPS" value={f(r.distanceM/1000,2)} unit="km"/><Tile name="Hoogteverlies" value={f(r.dropM,0)} unit="m"/><Tile name="Topsnelheid · 1 s" value={f(speed.top)} unit="km/h"/><Tile name="Gem. gemeten snelheid" value={f(speed.average)} unit="km/h"/></div>
   <Plot points={speed.values} unit="km/h" label={'Snelheidsprofiel afdaling '+(index+1)} smooth/>
   {a.imuTurns.available&&<p className="hint">IMU-bochtschattingen: {a.imuTurns.turns.filter(t=>t.runIndex===index&&t.direction==='left').length} links · {a.imuTurns.turns.filter(t=>t.runIndex===index&&t.direction==='right').length} rechts.</p>}
-  <p className="hint">Snelheidsdekking: {coverage}% van de totale duur. Gemiddelde over geldige meetintervallen, inclusief gemeten stilstand; geen aanvulling over meetgaten. {r.endReason==='ascent'?'Gevolgd door liftachtige stijging.':r.endReason==='preview'?'Voorlopige afdaling tot deze pauze; kan veranderen na hervatten.':'Laatste afdaling vóór het stoppen.'}</p>
+  <p className="hint">Snelheidsdekking: {coverage}% van de totale duur. Gemiddelde over geldige meetintervallen, inclusief gemeten stilstand; geen aanvulling over meetgaten. {r.endReason==='ascent'?'Gevolgd door liftachtige stijging.':r.endReason==='preview'?'Voorlopige afdaling tot deze pauze; kan veranderen na hervatten.':r.endReason==='recovered'?'Afdaling herkend op basis van GPS-hoogte, beweging en liftcontext.':'Laatste afdaling vóór het stoppen.'}</p>
  </section>;
 }
 function SummaryTiles({a,compact=false,selected,onSelect}:{a:Analysis;compact?:boolean;selected:number|null;onSelect:(i:number)=>void}){
