@@ -1,9 +1,11 @@
 import 'leaflet/dist/leaflet.css';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import {routeColors} from '../visualization/routeActivity.ts';
 import {liftDisplayPaths,type LiftWay} from '../visualization/liftMatching.ts';
 import {loadOsmLifts} from '../visualization/osmLifts.ts';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
-import type {LatLngTuple,Map as LeafletMap} from 'leaflet';
+import type {GeoJSONSource,Map as RouteMap} from 'maplibre-gl';
+import type {FeatureCollection,Geometry} from 'geojson';
 import type {RoutePoint} from '../analytics/session.ts';
 
 export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:ReactNode}){
@@ -18,6 +20,13 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
  const showMap=view!=='grid'&&!failed;
  const nextView=!showMap?'map':view==='map'?'winter':'grid';
  const nextLabel={map:'Gewone kaart tonen',winter:'Winterkaart tonen',grid:'Raster tonen'}[nextView];
+ const mapRef=useRef<RouteMap|null>(null);
+ const winterRef=useRef(false);
+ useEffect(()=>{
+  winterRef.current=view==='winter';
+  const map=mapRef.current;
+  if(map?.getLayer('basemap'))map.setPaintProperty('basemap','raster-saturation',winterRef.current?-1:0);
+ },[view]);
 
  useEffect(()=>{
   if(!showMap||!points.length)return;
@@ -25,52 +34,58 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
   if(!host)return;
   let disposed=false;
   setLiftStatus('idle');
-  let map:LeafletMap|undefined;
+  let map:RouteMap|undefined;
   const timer=window.setTimeout(()=>setStatus('failed'),15000);
-  const observer=new ResizeObserver(()=>map?.invalidateSize());
-  void import('leaflet').then(L=>{
+  const observer=new ResizeObserver(()=>map?.resize());
+  void import('maplibre-gl').then(M=>{
    if(disposed)return;
-   map=L.map(host,{scrollWheelZoom:false,attributionControl:true});
-   map.zoomControl.setPosition('bottomleft');
-   const coordinates=points.map(({lat,lon}):LatLngTuple=>[lat,lon]);
-   const routes=L.layerGroup().addTo(map);
-   const lineOptions={lineCap:'round' as const,lineJoin:'round' as const,interactive:false};
-   const draw=(ways:readonly LiftWay[])=>{
+   const coordinates=points.map(({lat,lon}):[number,number]=>[lon,lat]);
+   const bounds=new M.LngLatBounds(coordinates[0],coordinates[0]);
+   for(const coordinate of coordinates)bounds.extend(coordinate);
+   const routes=(ways:readonly LiftWay[])=>{
     const paths=liftDisplayPaths(points,ways);
-    const segments=paths.map(path=>path.points.map(({lat,lon}):LatLngTuple=>[lat,lon]));
-    routes.clearLayers();
-    L.polyline(segments,{...lineOptions,color:'#fff',weight:8}).addTo(routes);
-    paths.forEach(({kind},i)=>{
-     const segment=segments[i],color=routeColors[kind];
-     if(segment.length===1)L.circleMarker(segment[0],{radius:3,color:'#fff',weight:1,fillColor:color,fillOpacity:1,interactive:false}).addTo(routes);
-     else L.polyline(segment,{...lineOptions,color,weight:5}).addTo(routes);
-    });
-    return paths.some(p=>p.matched);
+    const data:FeatureCollection<Geometry,{color:string}>={type:'FeatureCollection',features:paths.flatMap(path=>{
+     const coords=path.points.map(({lat,lon})=>[lon,lat]);
+     if(!coords.length)return [];
+     const geometry:Geometry=coords.length===1?{type:'Point',coordinates:coords[0]}:{type:'LineString',coordinates:coords};
+     return [{type:'Feature',geometry,properties:{color:routeColors[path.kind]}}];
+    })};
+    return {data,matched:paths.some(path=>path.matched)};
    };
-   draw([]);
-   // Fetch only after opening the map; the existing GPS display is immediate.
-   if(points.some(p=>p.activity==='lift')){
+   map=new M.Map({
+    container:host,bounds,fitBoundsOptions:{padding:24,maxZoom:16},
+    scrollZoom:false,dragRotate:false,touchZoomRotate:true,touchPitch:false,
+    pitchWithRotate:false,renderWorldCopies:false,attributionControl:{compact:false},
+    style:{version:8,sources:{
+     osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,
+      attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
+     route:{type:'geojson',data:routes([]).data},
+    },layers:[
+     {id:'basemap',type:'raster',source:'osm',paint:{'raster-saturation':winterRef.current?-1:0}},
+     {id:'route-outline',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':8}},
+     {id:'route-color',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':5}},
+     {id:'route-points',type:'circle',source:'route',paint:{'circle-color':['get','color'],'circle-radius':3,'circle-stroke-width':1,'circle-stroke-color':'#fff'}},
+    ]},
+   });
+   mapRef.current=map;
+   map.addControl(new M.NavigationControl({visualizePitch:false}),'bottom-left');
+   map.on('sourcedata',event=>{
+    if(!disposed&&event.sourceId==='osm'&&event.tile?.state==='loaded'){
+     window.clearTimeout(timer);setStatus('ready');
+    }
+   });
+   map.once('load',()=>{
+    if(disposed||!map)return;
+    map.setPaintProperty('basemap','raster-saturation',winterRef.current?-1:0);
+    if(!points.some(point=>point.activity==='lift'))return;
     setLiftStatus('loading');
     void loadOsmLifts(points).then(ways=>{
-     if(!disposed)setLiftStatus(ways.length&&draw(ways)?'matched':'unmatched');
+     if(disposed)return;
+     const result=routes(ways);
+     map?.getSource<GeoJSONSource>('route')?.setData(result.data);
+     setLiftStatus(result.matched?'matched':'unmatched');
     }).catch(()=>{if(!disposed)setLiftStatus('failed');});
-   }
-   map.fitBounds(L.latLngBounds(coordinates),{padding:[24,24],maxZoom:16});
-   let loaded=false;
-   const tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
-    maxZoom:19,
-    attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    referrerPolicy:'strict-origin-when-cross-origin',
    });
-   tiles.on('tileload',()=>{
-    loaded=true;
-    window.clearTimeout(timer);
-    if(!disposed)setStatus('ready');
-   });
-   tiles.on('load',()=>{
-    if(!loaded&&!disposed){window.clearTimeout(timer);setStatus('failed');}
-   });
-   tiles.addTo(map);
    observer.observe(host);
   }).catch(()=>{
    window.clearTimeout(timer);
@@ -80,13 +95,14 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
    disposed=true;
    window.clearTimeout(timer);
    observer.disconnect();
+   mapRef.current=null;
    map?.remove();
   };
  },[showMap,points]);
  return <>
   <dialog ref={viewport} className="session-route-viewport" aria-label="GPS-route"
    role={expanded?'dialog':'region'} onClose={()=>setExpanded(false)}>
-   {showMap?<div ref={container} className={view==='winter'?'session-route-map session-route-map-winter':'session-route-map'}
+   {showMap?<div ref={container} className="session-route-map"
     role="region" aria-label="Zoombare GPS-route op OpenStreetMap"/>:fallback}
    {points.length>0&&<div className="session-route-layer-controls">
     <button type="button" aria-label={nextLabel} title={nextLabel} onClick={()=>{
