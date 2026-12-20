@@ -1,0 +1,57 @@
+import React,{useEffect,useMemo,useState} from 'react';
+import {AREAS,activeWeatherHours,fetchWeather,getSelectedArea,identifyArea,readWeather,requestKey,saveSelectedArea,weatherLabel,type CachedWeather,type WeatherArea,type WeatherModel,type WeatherRequest} from '../weather/weather.ts';
+import type {Session} from '../sensors/types.ts';
+import type {Analysis} from '../analytics/session.ts';
+
+const fmt=(n:number|null|undefined,unit='')=>n!=null&&Number.isFinite(n)?Math.round(n)+unit:'—';
+const localTime=(ms:number)=>new Date(ms).toLocaleTimeString('nl-NL',{timeZone:'Europe/Vienna',hour:'2-digit',minute:'2-digit'});
+const weekday=(s:number)=>new Date(s*1000).toLocaleDateString('nl-NL',{timeZone:'Europe/Vienna',weekday:'short',day:'numeric'});
+function useWeather(request:WeatherRequest|null,enabled:boolean){
+ const key=request?requestKey(request):'';
+ const [state,setState]=useState<{key:string;value:CachedWeather|null;loading:boolean;error:boolean}>({key:'',value:null,loading:false,error:false});
+ const [refresh,setRefresh]=useState(0);
+ useEffect(()=>{
+  let alive=true;
+  const cached=request?readWeather(request):null;
+  setState({key,value:cached,loading:!!request&&enabled&&!cached,error:false});
+  if(request&&enabled)fetchWeather(request,refresh>0).then(value=>{if(alive)setState({key,value,loading:false,error:false})}).catch(()=>{if(alive)setState({key,value:cached,loading:false,error:true})});
+  return()=>{alive=false};
+ },[key,enabled,refresh]);
+ const result=state.key===key?state:{value:request?readWeather(request):null,loading:!!request&&enabled,error:false};
+ return {...result,refresh:()=>setRefresh(v=>v+1)};
+}
+function AreaSelect({value,onChange,placeholder=false}:{value:string;onChange:(id:string)=>void;placeholder?:boolean}){
+ return <select className="weather-select" aria-label="Skigebied" value={value} onChange={e=>onChange(e.target.value)}>{placeholder&&<option value="">Kies skigebied</option>}{AREAS.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>;
+}
+function Current({model,title,height}:{model:WeatherModel;title:string;height:number}){
+ const c=model.current, w=weatherLabel(c?.weather_code);
+ return <div className="weather-level"><div className="weather-level-top"><span>{title} · {height} m</span><span aria-hidden="true">{w.icon}</span></div><strong className="weather-temp">{fmt(c?.temperature_2m,'°')}</strong><span>{w.label}</span><div className="weather-metrics"><span>Gevoel <b>{fmt(c?.apparent_temperature,'°')}</b></span><span>Wind <b>{fmt(c?.wind_speed_10m,' km/u')}</b></span><span>Vlagen <b>{fmt(c?.wind_gusts_10m,' km/u')}</b></span></div></div>;
+}
+function ForecastDays({model}:{model:WeatherModel}){
+ const d=model.daily;if(!d)return null;
+ return <div className="weather-days">{d.time.map((t,i)=>{const w=weatherLabel(d.weather_code?.[i]);return <div className="weather-day" key={t}><span>{weekday(t)}</span><span className="weather-day-icon" title={w.label}>{w.icon}</span><strong>{fmt(d.temperature_2m_min?.[i],'°')} / {fmt(d.temperature_2m_max?.[i],'°')}</strong><span>❄ {fmt(d.snowfall_sum?.[i],' cm')}</span><span>☀ {d.sunshine_duration?.[i]!=null?fmt(d.sunshine_duration[i]!/3600,' u'):'—'}</span></div>})}</div>;
+}
+function Hourly({model}:{model:WeatherModel}){
+ const h=model.hourly;const indexes=h.time.map((t,i)=>({t,i})).filter(({t})=>t*1000>=Date.now()-3600000).slice(0,12);if(!indexes.length)return null;
+ return <div className="weather-hours">{indexes.map(({t,i})=><div key={t}><span>{localTime(t*1000)}</span><span title={weatherLabel(h.weather_code?.[i]).label}>{weatherLabel(h.weather_code?.[i]).icon}</span><b>{fmt(h.temperature_2m?.[i],'°')}</b><span>{fmt(h.wind_gusts_10m?.[i],' km/u')}</span></div>)}</div>;
+}
+function Sources({area,cached}:{area:WeatherArea;cached?:CachedWeather|null}){
+ return <div className="weather-source"><a href={area.bergfex} target="_blank" rel="noopener noreferrer">Bergfex · sneeuwbericht, liften & webcams ↗</a><p className="hint">Modelgegevens: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · representatieve hoogtes{cached?' · opgehaald '+new Date(cached.fetchedAt).toLocaleString('nl-NL',{timeZone:'Europe/Vienna',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''}</p></div>;
+}
+export function WeatherDashboard({compact=false,enabled,onOpen,onBack}:{compact?:boolean;enabled:boolean;onOpen?:()=>void;onBack?:()=>void}){
+ const [area,setArea]=useState(getSelectedArea);const r=useWeather({area},enabled);const c=r.value;
+ const change=(id:string)=>{const next=AREAS.find(a=>a.id===id);if(next){setArea(next);saveSelectedArea(id)}};
+ return <>{!compact&&<div className="section-title"><h2 className="page-title">Bergweer</h2><button onClick={onBack}>Terug</button></div>}<section className="panel weather-panel"><div className="section-title"><h2>{compact?'Bergweer':'Vandaag'}</h2>{compact?<button className="text-button" onClick={onOpen}>Verwachting ↗</button>:<button className="text-button" disabled={!enabled||r.loading} onClick={r.refresh}>Vernieuwen</button>}</div><AreaSelect value={area.id} onChange={change}/>{c?<div className="weather-levels"><Current model={c.data.valley} title="Dal" height={area.valley}/><Current model={c.data.mountain} title="Berg" height={area.mountain}/></div>:<p className="hint">{r.loading?'Weer ophalen…':!enabled?'Weer ophalen gepauzeerd tijdens de opname.':'Weer momenteel niet beschikbaar.'}</p>}{r.error&&c&&<p className="hint">Offline of bron niet bereikbaar · laatst opgeslagen weer.</p>}{r.error&&!c&&<button disabled={!enabled} onClick={r.refresh}>Probeer opnieuw</button>}{!compact&&c&&<><h3>Komende 12 uur · berg</h3><Hourly model={c.data.mountain}/><h3>5 dagen · berg</h3><ForecastDays model={c.data.mountain}/><h3>5 dagen · dal</h3><ForecastDays model={c.data.valley}/></>}<Sources area={area} cached={c}/></section></>;
+}
+export function SessionWeather({session,analysis,enabled}:{session:Session;analysis:Analysis;enabled:boolean}){
+ const matched=useMemo(()=>identifyArea(analysis.route),[analysis.route]);
+ const [choice,setChoice]=useState<string|undefined>();
+ const area=AREAS.find(a=>a.id===(choice??matched?.id));const end=session.startedAt+analysis.elapsedMs;
+ const request=area&&analysis.elapsedMs>0?{area,start:session.startedAt,end}:null;
+ const r=useWeather(request,enabled);
+ const c=r.value;const rows=c?activeWeatherHours(c.data.mountain,session.startedAt,end,analysis.pauseIntervals):[];
+ const valley=c?activeWeatherHours(c.data.valley,session.startedAt,end,analysis.pauseIntervals):[];
+ const mean=(values:typeof rows)=>values.length?values.reduce((sum,v)=>sum+v.temperature,0)/values.length:null;
+ const gusts=rows.flatMap(v=>v.gust==null||!Number.isFinite(v.gust)?[]:[v.gust]);
+ return <section className="panel weather-panel"><div className="section-title"><h2>Weer tijdens je sessie</h2>{area&&<button className="text-button" onClick={r.refresh} disabled={!enabled||r.loading}>Vernieuwen</button>}</div><AreaSelect value={area?.id??''} onChange={setChoice} placeholder/>{!area?<p className="hint">Kies je skigebied om historisch bergweer te bekijken.</p>:rows.length?<><div className="weather-session-metrics"><div><span>Gem. dal</span><strong>{fmt(mean(valley),'°')}</strong></div><div><span>Gem. berg</span><strong>{fmt(mean(rows),'°')}</strong></div><div><span>Max. windvlaag</span><strong>{fmt(gusts.length?Math.max(...gusts):null,' km/u')}</strong></div></div><div className="weather-hours">{rows.map(v=><div key={v.time}><span>{localTime(v.time)}</span><span title={weatherLabel(v.code).label}>{weatherLabel(v.code).icon}</span><b>{fmt(v.temperature,'°')}</b></div>)}</div><p className="hint">Uurlijkse modelschattingen · volledig gepauzeerde uren uitgesloten · geen meting op je exacte route.</p></>:<p className="hint">{r.loading?'Historisch weer ophalen…':!enabled?'Weer ophalen gepauzeerd tijdens de opname.':'Geen historische weerdata beschikbaar.'}</p>}{r.error&&c&&<p className="hint">Laatst opgeslagen weer · bron niet bereikbaar.</p>}{area&&<Sources area={area} cached={c}/>}</section>;
+}
