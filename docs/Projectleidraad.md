@@ -66,3 +66,5 @@ TypeScript/JavaScript, browser DeviceMotion/DeviceOrientation/Geolocation, Index
 - Het overzicht leest uitsluitend kleine samenvattingen; detailanalyse leest de opgeslagen analyse. Oudere afgesloten sessies worden eenmalig na elkaar opgebouwd wanneer geen opname loopt.
 - Caches zijn afgeleid en wegwerpbaar: versienummer verhogen bij wijzigingen in het analysemodel. Nieuwe monsters, statuswijzigingen en verwijderen maken de cache ongeldig. Een sessienaam wijzigen verandert geen analyse.
 - Meetrecords en exports blijven de bron; quota-/cachefouten mogen het opslaan van ruwe gegevens niet onmogelijk maken. Actieve/gepauzeerde sessies gebruiken geen definitieve analysecache.
+
+- Het overzicht Jouw ski-avontuur toont de netto gemeten sessieduur (zonder gemarkeerde handmatige pauzes). Werkelijk niet-ingedeelde tijd blijft zichtbaar. De aparte pauzetijdlijn bewaart de daadwerkelijke pauze-intervallen, ook zonder opgegeven reden.

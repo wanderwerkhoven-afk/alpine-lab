@@ -1,3 +1,4 @@
+import {adventureDuration} from '../analytics/adventure.ts';
 import {activityPaths,routeColors,smoothLiftPath} from '../visualization/routeActivity.ts';
 import type {LiftInterval} from '../analytics/activity.ts';
 import {SessionRouteMap} from './SessionRouteMap.tsx';
@@ -108,18 +109,36 @@ function AdventureDuration({a}:{a:Analysis}){
   {label:'Stilstand',ms:a.activity.stillMs,kind:'still'}
  ];
  const known=segments.reduce((sum,s)=>sum+s.ms,0);
- const total=Math.max(0,a.elapsedMs);
+ const {elapsed:total,unknown}=adventureDuration(a);
  const legend=segments.map(s=>s.label+': '+(known?shortDuration(s.ms):'onbekend')).join(', ');
  return <section className="panel adventure-panel">
-  <div className="section-title"><h2>Jouw ski-avontuur</h2><span className="muted">Tijdlijn</span></div>
+  <div className="section-title"><h2>Jouw ski-avontuur</h2><span className="muted">Netto tijd</span></div>
   <div className="hero-value">{duration(total)}</div>
-  <div className="timeline-bar adventure-bar" role="img" aria-label={legend+(a.activity.unknownMs>0?', niet ingedeeld: '+shortDuration(a.activity.unknownMs):'')}>
+  <div className="timeline-bar adventure-bar" role="img" aria-label={legend+(unknown>0?', niet ingedeeld: '+shortDuration(unknown):'')}>
    {total>0&&segments.map(s=><i key={s.kind} className={'activity-'+s.kind} style={{width:(s.ms/total*100)+'%'}}/>)}
-   {total>0&&a.activity.unknownMs>0&&<i className="activity-unknown" style={{width:(a.activity.unknownMs/total*100)+'%'}}/>}
+   {total>0&&unknown>0&&<i className="activity-unknown" style={{width:(unknown/total*100)+'%'}}/>}
   </div>
   <div className="adventure-legend">{segments.map(s=><div key={s.kind}><span><i className={'activity-'+s.kind}/>{s.label}</span><strong>{known?shortDuration(s.ms):'—'}</strong></div>)}</div>
-  {a.activity.unknownMs>0&&<p className="hint adventure-unknown"><i className="activity-unknown"/>Niet ingedeeld: {shortDuration(a.activity.unknownMs)}{a.pausedMs!==null&&a.pausedMs>0?' · incl. '+shortDuration(a.pausedMs)+' handmatige pauze':''}</p>}
-  <p className="hint adventure-note">Geschatte activiteitstijden · GPS-classificatie nog niet gevalideerd.</p>
+  {unknown>0&&<p className="hint adventure-unknown"><i className="activity-unknown"/>Niet ingedeeld: {shortDuration(unknown)}</p>}
+  <p className="hint adventure-note">Geschatte activiteitstijden · GPS-classificatie nog niet gevalideerd{a.pausedMs===null?' · Pauzetijd onbekend':''}.</p>
+ </section>;
+}
+function PauseTimeline({a,session}:{a:Analysis;session:Session}){
+ const pauses=a.pauseIntervals;
+ if(!pauses.length)return null;
+ const formatTime=(t:number)=>new Date(session.startedAt+t).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'});
+ const total=Math.max(1,a.elapsedMs);
+ const reasons=new Map(a.pauseReasons.map(p=>[p.t,p.reason]));
+ return <section className="panel pause-timeline-panel">
+  <div className="section-title"><h2>Pauzes</h2><strong className="pause-total">{shortDuration(a.pausedMs??0)}</strong></div>
+  <div className="pause-day-track" role="img" aria-label="Pauzes op de tijdlijn van de volledige sessie">
+   {pauses.map(p=><i key={p.start} style={{left:(p.start/total*100)+'%',width:((p.end-p.start)/total*100)+'%'}}/>)}
+  </div>
+  <div className="pause-day-labels"><span>{formatTime(0)}</span><span>{formatTime(a.elapsedMs)}</span></div>
+  <ol className="pause-timeline-list">{pauses.map(p=><li key={p.start}>
+   <div><strong>{reasons.get(p.start)??'Pauze'}</strong><span>{formatTime(p.start)} – {formatTime(p.end)}{p.open?' · tot laatste meetpunt':''}</span></div>
+   <span className="pause-duration">{shortDuration(p.end-p.start)}</span>
+  </li>)}</ol>
  </section>;
 }
 function Tile({name,value,unit,trend}:{name:string;value:string;unit?:string;trend?:ReactNode}){return <div className={'metric'+(trend?' metric-trend':'')}><span>{name}</span><div className="value">{value}<small>{unit}</small></div>{trend}</div>}
@@ -253,7 +272,7 @@ export function SessionAnalysis({session,close,resume,busy=false}:{session:Sessi
  {error&&<p role="alert" className="notice err">{error}</p>}{!a&&!error&&<p className="panel">Meetdata laden…</p>}{a&&<><section className="panel route-panel"><div className="section-title"><h2>GPS-route</h2><span className="muted">{a.gpsAccepted} geldige fixes</span></div><SessionRouteMap points={a.route} fallback={<Route points={a.route} showActivity/>}/></section>
  <div ref={tabsRef} aria-hidden="true"/><div className="analysis-tabs" aria-label="Sessieanalyse">{([['overview','Overzicht'],['runs','Afdalingen'],['turns','Bochten'],['jumps','Sprongen']] as const).map(([k,label])=><button key={k} className={tab===k?'chosen':''} aria-pressed={tab===k} onClick={()=>{if(k==='overview')showOverview();else{setRunIndex(null);setTab(k);}}}>{label}</button>)}</div>
  {tab==='overview'?<><SummaryTiles a={a} selected={runIndex} onSelect={selectRun}/>{runIndex!==null&&<RunDetail a={a} session={session} index={runIndex} onScopeChange={changeScope}/>}
- {runIndex===null&&<><AdventureDuration a={a}/>{a.pauseReasons.length>0&&<section className="panel"><h2>Pauzes</h2>{a.pauseReasons.map(p=><p key={p.t}>{new Date(session.startedAt+p.t).toLocaleTimeString("nl-NL",{hour:"2-digit",minute:"2-digit"})} · {p.reason}</p>)}</section>}
+ {runIndex===null&&<><AdventureDuration a={a}/><PauseTimeline a={a} session={session}/>
  <div className="analysis-grid"><section ref={speedRef} className="panel speed-profile-panel"><div className="section-title run-scope-heading"><h2>Snelheidsprofiel · horizontaal</h2><RunScope runs={a.runAnalysis.runs} selected={null} onChange={changeScope}/></div><div className="hero-value">{f(a.speedMax)} <small>km/h top</small></div><Plot points={a.speed} label="Horizontale snelheid" unit="km/h" smooth/><p className="hint">iOS/browser: {a.speedSources.system} · Positieverschil (schatting): {a.speedSources.position}. Top minimaal 1 s aangehouden; GPS-positieonnauwkeurigheid maximaal 15 m. Vloeiende schatting; lichte zones markeren onderbrekingen of bronwissels. Top is gebaseerd op meetwaarden, niet op de getekende lijn.</p></section><section className="panel"><h2>Hoogteprofiel · GPS</h2><Plot points={a.altitude} label="GPS-hoogte" unit="m" color="--chart-secondary" height liftIntervals={a.activity.liftIntervals}/>{a.activity.liftIntervals.length>0&&<p className="hint"><span style={{color:'var(--chart-primary)'}}>━</span> Geschatte liftstukken</p>}<p className="hint">Lichte zones: geïnterpoleerde hoogte bij meetgaten. Alleen de grafiek wordt aangevuld.</p></section><section className="panel"><h2>G-belasting · gefilterd</h2><Plot points={a.filteredLoad} label="Totale specifieke kracht · 2 Hz" unit="g"/><p className="hint">Inclusief voorlopige metingen zonder rustkalibratie; ruwe piek blijft afzonderlijk.</p></section><section className="panel"><h2>Meetkwaliteit</h2><div className="quality-grid"><Tile name="Motion-events" value={String(a.motionCount)}/><Tile name="GPS uitgesloten" value={String(a.gpsRejected)}/></div>{session.pocket&&<><p>Automatische rustreferenties: {a.restReferences.length}</p><p className="hint">CSV/JSON-export bevat afzonderlijke, achteraf biasgecorrigeerde acceleratie en rotatie. De grafiek is gefilterd; de gekalibreerde piekbelasting blijft ruw.</p></>}<p className="hint">Ontbrekende of afgekeurde waarden blijven in de meetdata leeg; het snelheids- en hoogteprofiel worden alleen visueel aangevuld.</p></section></div></>}</>:tab==='turns'?<TurnAnalysis a={a} session={session}/>:tab==='runs'?<RunsAnalysis a={a} session={session} index={runIndex} onSelect={selectRun} onScopeChange={changeScope}/>:<section className="panel empty-feature"><h2>Airtime & sprongen</h2><p>Sprongdetectie en airtime vereisen gevalideerde referentiemetingen.</p><button className="secondary" onClick={()=>setTab('overview')}>Bekijk beschikbare metingen</button></section>}</>}
  </section>
 }

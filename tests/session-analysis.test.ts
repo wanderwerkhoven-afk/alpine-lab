@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {adventureDuration} from '../src/analytics/adventure.ts';
 import {analyzeSession} from '../src/analytics/session.ts';
 import type {Position,Sample,Session} from '../src/sensors/types.ts';
 const session:Session={id:'test',startedAt:1000,endedAt:20000,status:'stopped',motionEnabled:true,gpsEnabled:true};
@@ -13,6 +14,8 @@ test('pause reason markers update the active pause and never invent a reason',()
  const a=analyzeSession(session,[marker(0,'start'),marker(1000,'pause'),marker(1000,'pause_reason:"Koffiepauze"'),marker(1000,'pause_reason:"Lunchpauze"'),marker(5000,'resume'),marker(6000,'pause'),marker(6000,'pause_reason:""'),marker(7000,'stop')]);
  assert.deepEqual(a.pauseReasons,[{t:1000,reason:'Lunchpauze'}]);
  assert.equal(a.pausedMs,5000);
+ assert.deepEqual(a.pauseIntervals,[{start:1000,end:5000},{start:6000,end:7000}]);
+ assert.deepEqual(adventureDuration(a),{elapsed:2000,unknown:2000});
 });
 test('short GPS gaps get a visual bridge while pauses and longer gaps stay open',()=>{
  const rows:Sample[]=[pos(0,47,2100),pos(17000,47.001,2080),
@@ -32,4 +35,17 @@ test('a short GPS position jump can be bridged on a lift without counting its di
  assert.equal(a.route[1].liftGapCandidate,true);
  assert.equal(a.route[1].estimatedBefore,undefined);
  assert.equal(a.distanceM,null);
+});
+
+test('duplicate pause markers and unfinished pauses use the observed timeline only',()=>{
+ const marker=(t:number,label:string):Sample=>({kind:'marker',sessionId:'test',timestampMs:1000+t,elapsedMs:t,label});
+ const a=analyzeSession({...session,status:'paused'},[marker(0,'start'),marker(1000,'pause'),marker(1500,'pause'),marker(3000,'pause_reason:"Koffie"')]);
+ assert.deepEqual(a.pauseIntervals,[{start:1000,end:3000,open:true}]);
+ assert.equal(a.pausedMs,2000);
+ assert.deepEqual(adventureDuration(a),{elapsed:1000,unknown:1000});
+});
+test('net adventure duration preserves truly unknown time and classified durations',()=>{
+ const a=analyzeSession(session,[]);
+ assert.deepEqual(adventureDuration({...a,elapsedMs:10000,pausedMs:3000,activity:{...a.activity,skiMs:2000,liftMs:3000,stillMs:1000,unknownMs:4000}}),{elapsed:7000,unknown:1000});
+ assert.deepEqual(adventureDuration({...a,elapsedMs:10000,pausedMs:null,activity:{...a.activity,unknownMs:10000}}),{elapsed:10000,unknown:10000});
 });
