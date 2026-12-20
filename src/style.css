@@ -281,3 +281,13 @@ body:has(.session-route-viewport:modal){overflow:hidden}
 .weather-dashboard .snow-bar i{background:linear-gradient(90deg,var(--chart-secondary),color-mix(in srgb,var(--chart-secondary),var(--ink) 32%))}
 .weather-dashboard .snow-bars>div{grid-template-columns:38px minmax(0,1fr) max-content}
 .weather-dashboard .weather-source>a{text-decoration-thickness:1px;text-underline-offset:3px}
+
+.weather-current-icon{font-size:clamp(1.7rem,8vw,3rem)}
+.weather-hour-panel{min-width:0;border:1px solid var(--line);border-radius:14px;padding:10px 0 0;background:var(--panel)}
+.weather-dashboard .weather-hour-panel h3{margin:0 12px 4px;font-size:.81rem}
+.weather-hour-strip{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(63px,1fr);margin:0;padding:5px 8px 10px;overflow-x:auto;scroll-snap-type:x proximity;list-style:none}
+.weather-hour-strip.compact{grid-auto-columns:minmax(47px,1fr)}
+.weather-hour-strip li{display:grid;justify-items:center;align-content:start;gap:4px;padding:5px 3px;scroll-snap-align:start;color:var(--muted);font-size:.71rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+.weather-hour-strip strong{color:var(--ink);font-size:1.04rem}
+.weather-hour-strip .weather-hour-current{color:var(--accent);font-weight:750;border-radius:8px;background:var(--active-surface)}
+.weather-hour-icon{font-size:1.55rem;line-height:1.25}
