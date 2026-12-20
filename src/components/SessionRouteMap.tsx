@@ -46,15 +46,15 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    const coordinates=points.map(({lat,lon}):[number,number]=>[lon,lat]);
    const bounds=new M.LngLatBounds(coordinates[0],coordinates[0]);
    for(const coordinate of coordinates)bounds.extend(coordinate);
-   const stops:FeatureCollection<Point,{duration:string;label:string}>={type:'FeatureCollection',features:markers.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:stopDuration(p.durationMs??p.end-p.start),label:p.kind==='pause'?'Pauze':'Stilstand'}}))};
+   const stops:FeatureCollection<Point,{duration:string;label:string}>={type:'FeatureCollection',features:markers.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:(p.kind==='station'?'≈ ':'')+stopDuration(p.durationMs??p.end-p.start),label:p.kind==='pause'?'Pauze':p.kind==='station'?'Liftstation':'Stilstand'}}))};
    const routes=(ways:readonly LiftWay[])=>{
     const paths=liftDisplayPaths(points,ways);
-    const data:FeatureCollection<LineString,{color:string}>={type:'FeatureCollection',features:paths.flatMap(path=>{
+    const data:FeatureCollection<LineString,{color:string;estimated:boolean}>={type:'FeatureCollection',features:paths.flatMap(path=>{
      const line=path.kind==='ski'?smoothSkiPath(path.points):path.points;
      const coords=line.map(({lat,lon})=>[lon,lat]);
      if(coords.length<2)return [];
      const geometry:LineString={type:'LineString',coordinates:coords};
-     return [{type:'Feature',geometry,properties:{color:routeColors[path.kind]}}];
+     return [{type:'Feature',geometry,properties:{color:routeColors[path.kind],estimated:!!path.estimated}}];
     })};
     return {data,matched:paths.some(path=>path.matched)};
    };
@@ -69,8 +69,10 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
      stops:{type:'geojson',data:stops},
     },layers:[
      {id:'basemap',type:'raster',source:'osm',paint:{'raster-saturation':winterRef.current?-1:0}},
-     {id:'route-outline',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':8}},
-     {id:'route-color',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':5}},
+     {id:'route-outline',type:'line',source:'route',filter:['==',['get','estimated'],false],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':8}},
+     {id:'route-color',type:'line',source:'route',filter:['==',['get','estimated'],false],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':5}},
+     {id:'station-route-outline',type:'line',source:'route',filter:['==',['get','estimated'],true],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':6,'line-dasharray':[1.5,1.5]}},
+     {id:'station-route-color',type:'line',source:'route',filter:['==',['get','estimated'],true],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':3.5,'line-dasharray':[2,2]}},
      {id:'stop-hit',type:'circle',source:'stops',paint:{'circle-radius':14,'circle-opacity':0}},
      {id:'stop-markers',type:'circle',source:'stops',paint:{'circle-radius':4.5,'circle-color':'#7d8b99','circle-stroke-width':1.5,'circle-stroke-color':'#fff'}},
     ]},
@@ -152,7 +154,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
   {failed&&<p className="hint" role="status">Kaartachtergrond niet beschikbaar. Je GPS-route staat op het raster.</p>}
   {points.length>0&&<div className="session-route-legend" aria-label="Routekleuren">
    {([['lift','Lift'],['ski','Skiën'],['unknown','Niet ingedeeld']] as const).map(([kind,label])=><span key={kind}><i style={{background:routeColors[kind]}}/>{label}</span>)}
-   {markers.length>0&&<span><i className="route-stop-legend"/>{markers.some(p=>p.kind==='pause')?'Stilstand / pauze':'Stilstand'}</span>}
+   {markers.length>0&&<span><i className="route-stop-legend"/>{['Stilstand',...(markers.some(p=>p.kind==='pause')?['pauze']:[]),...(markers.some(p=>p.kind==='station')?['liftstation']:[])].join(' / ')}</span>}
   </div>}
   {showMap&&status==='ready'&&liftStatus!=='idle'&&<p className="hint" role="status">{liftStatus==='matched'?'Liftlijnen uit OpenStreetMap · geschatte kaartweergave':liftStatus==='loading'?'Liftlijnen controleren…':liftStatus==='failed'?'Liftkaartgegevens niet beschikbaar · GPS-route getoond':'Geen zekere liftmatch · GPS-route getoond'}</p>}
  </>;

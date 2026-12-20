@@ -93,7 +93,7 @@ export function Route({points:rawPoints,compact=false,showActivity=false,stillIn
  const scale=Math.min((w-32)/Math.max(0.000001,maxX-minX),(h-32)/Math.max(0.000001,maxY-minY)),px=(a:number)=>w/2+(a-(minX+maxX)/2)*scale,py=(a:number)=>h/2-(a-(minY+maxY)/2)*scale;
  x.strokeStyle=canvasColor('--route-line');x.lineWidth=compact?1.8:3.2;x.lineJoin='round';x.beginPath();projected.forEach((p,i)=>{if(!i||p.breakBefore)x.moveTo(px(p.x),py(p.y));else x.lineTo(px(p.x),py(p.y))});if(showActivity){
   for(const path of activityPaths(points)){
-   x.beginPath();x.strokeStyle=routeColors[path.kind];
+   x.beginPath();x.strokeStyle=routeColors[path.kind];x.setLineDash(path.estimated&&path.indices.slice(1).some(i=>points[i].stationConnector)?[5,5]:[]);
    const segment=path.indices.map(index=>points[index]);
    const line=path.kind==='lift'?smoothLiftPath(segment):path.kind==='ski'?smoothSkiPath(segment):segment;
    line.forEach((p,i)=>{
@@ -102,10 +102,10 @@ export function Route({points:rawPoints,compact=false,showActivity=false,stillIn
    });
    x.stroke();
   }
- }else x.stroke();x.fillStyle=showActivity?routeColors.unknown:canvasColor('--route-line');for(const p of [projected[0],projected.at(-1)!]){x.beginPath();x.arc(px(p.x),py(p.y),compact?2:4,0,Math.PI*2);x.fill();}
+ }else x.stroke();x.setLineDash([]);x.fillStyle=showActivity?routeColors.unknown:canvasColor('--route-line');for(const p of [projected[0],projected.at(-1)!]){x.beginPath();x.arc(px(p.x),py(p.y),compact?2:4,0,Math.PI*2);x.fill();}
  if(showActivity&&!compact){for(const marker of markers){const xx=px((marker.lon-refLon)*Math.cos(refLat*rad)),yy=py(marker.lat-refLat);x.beginPath();x.arc(xx,yy,4.5,0,Math.PI*2);x.fillStyle=routeColors.unknown;x.fill();x.strokeStyle='#fff';x.lineWidth=1.5;x.stroke();hitStops.current.push({x:xx,y:yy,marker});}}
  };paint();const ro=new ResizeObserver(paint);ro.observe(c);const stopTheme=watchCanvasTheme(paint);return()=>{ro.disconnect();stopTheme()}},[points,markers,compact,showActivity]);
- return <><canvas className="route-canvas" role="img" aria-label={showActivity?'Lokale GPS-route met lift-, ski- en stilstandmomenten':'Lokale GPS-route zonder kaartondergrond'} ref={ref} onClick={showActivity&&!compact?event=>{const rect=event.currentTarget.getBoundingClientRect();const hit=hitStops.current.find(p=>Math.hypot(p.x-(event.clientX-rect.left),p.y-(event.clientY-rect.top))<=14);setPicked(hit?.marker??null)}:undefined}/>{picked&&<div className="route-stop-tooltip route-stop-card" role="status"><span className="route-stop-icon" aria-hidden="true"/><div className="route-stop-copy"><span className="route-stop-label">{picked.kind==='pause'?'Pauze':'Stilstand'}</span><strong className="route-stop-value">{stopDuration(picked.durationMs??picked.end-picked.start).replace(/(\d)([ums])/g,'$1 $2')}</strong></div><button type="button" className="route-stop-close" aria-label="Notitie sluiten" onClick={()=>setPicked(null)}/></div>}</>;
+ return <><canvas className="route-canvas" role="img" aria-label={showActivity?'Lokale GPS-route met lift-, ski- en stilstandmomenten':'Lokale GPS-route zonder kaartondergrond'} ref={ref} onClick={showActivity&&!compact?event=>{const rect=event.currentTarget.getBoundingClientRect();const hit=hitStops.current.find(p=>Math.hypot(p.x-(event.clientX-rect.left),p.y-(event.clientY-rect.top))<=14);setPicked(hit?.marker??null)}:undefined}/>{picked&&<div className="route-stop-tooltip route-stop-card" role="status"><span className="route-stop-icon" aria-hidden="true"/><div className="route-stop-copy"><span className="route-stop-label">{picked.kind==='pause'?'Pauze':picked.kind==='station'?'Liftstation':'Stilstand'}</span><strong className="route-stop-value">{(picked.kind==='station'?'≈ ':'')+stopDuration(picked.durationMs??picked.end-picked.start).replace(/(\d)([ums])/g,'$1 $2')}</strong></div><button type="button" className="route-stop-close" aria-label="Notitie sluiten" onClick={()=>setPicked(null)}/></div>}</>;
 }
 const shortDuration=(ms:number)=>{
  const s=Math.floor(Math.max(0,ms)/1000),h=Math.floor(s/3600),m=Math.floor(s/60)%60;

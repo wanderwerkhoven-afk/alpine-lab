@@ -4,7 +4,7 @@ import {activityPaths,smoothLiftPath,type routeColors} from './routeActivity.ts'
 export type Coordinate=Pick<RoutePoint,'lat'|'lon'>;
 export type LiftWay={id:number;points:Coordinate[]};
 type Projection={distance:number;along:number;point:Coordinate};
-type DisplayPath={kind:keyof typeof routeColors;points:readonly Coordinate[];matched?:boolean};
+type DisplayPath={kind:keyof typeof routeColors;points:readonly Coordinate[];matched?:boolean;estimated?:boolean};
 const METERS=111195, CORRIDOR=120, ANCHOR_RADIUS=65;
 const valid=(p:Coordinate)=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
 
@@ -94,10 +94,20 @@ export function liftDisplayPaths(points:readonly RoutePoint[],ways:readonly Lift
  }
  const covered=new Uint8Array(points.length);
  for(const m of selected)for(let i=m.start+1;i<=m.end;i++)covered[i]=1;
+ // Connect only a confirmed station approach to the matched cable start.
+ // The raw route and the station pin stay unchanged; ambiguous or distant
+ // cables do not move the boarding point.
+ const snappedBoarding=new Map<number,Coordinate>();
+ for(const m of selected){
+  const boarding=points[m.start],target=m.path[0];
+  if(boarding.stationConnector&&points[m.start+1]?.activity==='lift'&&
+    Math.hypot((boarding.lat-target.lat)*METERS,(boarding.lon-target.lon)*METERS*Math.cos(boarding.lat*Math.PI/180))<=35)
+   snappedBoarding.set(m.start,target);
+ }
  const result:DisplayPath[]=[];
  for(const path of activityPaths(points)){
   let pending:number[]=[];
-  const flush=()=>{if(pending.length){const line=pending.map(i=>points[i]);result.push({kind:path.kind,points:path.kind==='lift'?smoothLiftPath(line):line});pending=[];}};
+  const flush=()=>{if(pending.length){const estimated=!!path.estimated&&path.indices.slice(1).some(i=>points[i].stationConnector);const line=pending.map(i=>estimated?(snappedBoarding.get(i)??points[i]):points[i]);result.push({kind:path.kind,points:path.kind==='lift'?smoothLiftPath(line):line,...(estimated?{estimated:true}:{})});pending=[];}};
   if(path.indices.length===1){const i=path.indices[0];if(!covered[i]&&!covered[i+1])result.push({kind:path.kind,points:[points[i]]});continue;}
   for(let j=1;j<path.indices.length;j++){
    const i=path.indices[j];

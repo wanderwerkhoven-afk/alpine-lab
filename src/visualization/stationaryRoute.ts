@@ -1,6 +1,7 @@
+import {collapseLiftStationZones} from './liftStations.ts';
 import type {RoutePoint} from '../analytics/session.ts';
 import type {LiftInterval} from '../analytics/activity.ts';
-export type StopMarker={lat:number;lon:number;start:number;end:number;durationMs?:number;kind?:'pause'};
+export type StopMarker={lat:number;lon:number;start:number;end:number;durationMs?:number;kind?:'pause'|'station'};
 const MIN_STOP_MS=5000,MAX_RADIUS_M=30,MAX_EDGE_GAP_MS=5000;
 const median=(values:number[])=>{const s=[...values].sort((a,b)=>a-b),mid=Math.floor(s.length/2);return s.length%2?s[mid]:(s[mid-1]+s[mid])/2};
 const distance=(a:Pick<RoutePoint,'lat'|'lon'>,b:Pick<RoutePoint,'lat'|'lon'>)=>Math.hypot((a.lat-b.lat)*111195,(a.lon-b.lon)*111195*Math.cos(a.lat*Math.PI/180));
@@ -110,7 +111,9 @@ function stopGroups(points:readonly RoutePoint[],intervals:readonly LiftInterval
 /** Display only: one anchor for one local stop zone, including low-speed
  * approach/departure jitter. Never bridge recording gaps or lift travel. */
 export function collapseStationaryRoute(rawPoints:readonly RoutePoint[],intervals:readonly LiftInterval[]=[],pauses:readonly ManualPause[]=[]):{points:RoutePoint[];markers:StopMarker[]}{
- const {points,markers}=pauseZones(rawPoints,pauses);
+ const paused=pauseZones(rawPoints,pauses);
+ const stations=collapseLiftStationZones(paused.points);
+ const points=stations.points,markers:StopMarker[]=[...paused.markers,...stations.markers];
  const display:RoutePoint[]=[];let cursor=0;
  const groups=stopGroups(points,intervals);
  for(let k=0;k<groups.length;k++){
