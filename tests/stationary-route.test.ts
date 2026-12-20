@@ -88,3 +88,29 @@ test('two nearby stationary intervals become one visual stop with only confirmed
  const later=p.map((q,i)=>i>=9?{...q,elapsedMs:q.elapsedMs!+60000}:q);
  assert.equal(collapseStationaryRoute(later,[intervals[0],{start:69000,end:75000}]).markers.length,2);
 });
+
+test('manual hut pause collapses pre/post local drift to one pause pin without bridging the outage',()=>{
+ const raw=local([[-60,0],[-45,0],[-20,1],[-5,3],[0,0],[1,1],[0,1],[1,0],
+ [2,3],[9,-4],[4,2],[5,4],[12,7],[20,12],[30,20],[45,30]],
+ [8,6,5,1.8,0,0,0,0,null,0,0,0,.8,1.2,3,7],[0,1,2,14,15]);
+ const points=raw.map((p,i)=>i>=8?{...p,elapsedMs:p.elapsedMs!+300000,breakBefore:i===8}:p);
+ const pause={start:7500,end:308000},original=JSON.stringify(points);
+ const result=collapseStationaryRoute(points,[],[pause]);
+ assert.deepEqual(result.markers.map(m=>[m.kind,m.durationMs]),[['pause',300500]]);
+ const anchors=result.points.filter(p=>p.stationary);
+ assert.equal(anchors.length,2,'two disconnected route endpoints, one visual pin');
+ assert.equal(anchors[0].lat,anchors[1].lat);assert.equal(anchors[0].lon,anchors[1].lon);
+ assert.equal(anchors[1].breakBefore,true);
+ assert.equal(result.points.length,7);
+ assert.deepEqual(result.points[2],points[2],'real ski approach preserved');
+ assert.deepEqual(result.points.at(-1),points.at(-1),'real departure preserved');
+ assert.equal(JSON.stringify(points),original);
+ // A distant resume location or an unfinished pause can't be snapped.
+ const far=points.map((p,i)=>i>=8?{...p,lon:p.lon+.01}:p);
+ assert.equal(collapseStationaryRoute(far,[],[pause]).markers.length,0);
+ assert.deepEqual(collapseStationaryRoute(far,[],[pause]).points,far);
+ assert.equal(collapseStationaryRoute(points,[],[{...pause,open:true}]).markers.length,0);
+ // A recording break after resume is not swallowed into the pause zone.
+ const interrupted=points.map((p,i)=>i===11?{...p,breakBefore:true}:p);
+ assert.ok(collapseStationaryRoute(interrupted,[],[pause]).points.some(p=>p.elapsedMs===interrupted[11].elapsedMs&&p.breakBefore));
+});

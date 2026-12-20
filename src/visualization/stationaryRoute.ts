@@ -1,6 +1,6 @@
 import type {RoutePoint} from '../analytics/session.ts';
 import type {LiftInterval} from '../analytics/activity.ts';
-export type StopMarker={lat:number;lon:number;start:number;end:number;durationMs?:number};
+export type StopMarker={lat:number;lon:number;start:number;end:number;durationMs?:number;kind?:'pause'};
 const MIN_STOP_MS=5000,MAX_RADIUS_M=30,MAX_EDGE_GAP_MS=5000;
 const median=(values:number[])=>{const s=[...values].sort((a,b)=>a-b),mid=Math.floor(s.length/2);return s.length%2?s[mid]:(s[mid-1]+s[mid])/2};
 const distance=(a:Pick<RoutePoint,'lat'|'lon'>,b:Pick<RoutePoint,'lat'|'lon'>)=>Math.hypot((a.lat-b.lat)*111195,(a.lon-b.lon)*111195*Math.cos(a.lat*Math.PI/180));
@@ -40,6 +40,44 @@ function collapseUncertainLoops(points:readonly RoutePoint[]):RoutePoint[]{
  return out;
 }
 
+type ManualPause=LiftInterval&{open?:boolean};
+/** A manual pause is a single place visit, not a series of independent
+ * stationary samples. Compress only the local arrival/departure zone;
+ * keep the recording discontinuity at the pause and all real approaches. */
+function pauseZones(points:readonly RoutePoint[],pauses:readonly ManualPause[]){
+ const display:RoutePoint[]=[],markers:StopMarker[]=[];let cursor=0;
+ for(const pause of pauses){
+  if(pause.open||pause.end-pause.start<60000)continue;
+  let before=-1;
+  for(let i=cursor;i<points.length&&points[i].elapsedMs!==undefined&&points[i].elapsedMs!<=pause.start;i++)before=i;
+  const after=points.findIndex(p=>p.elapsedMs!==undefined&&p.elapsedMs>=pause.end);
+  if(before<cursor||after<=before||pause.start-points[before].elapsedMs!>15000||points[after].elapsedMs!-pause.end>15000)continue;
+  const a=points[before],b=points[after];
+  const reliable=(p:RoutePoint)=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Number.isFinite(p.gpsAccuracyM)&&p.gpsAccuracyM!>0&&p.gpsAccuracyM!<=30;
+  if(!reliable(a)||!reliable(b)||distance(a,b)>35||a.activity==='lift'||b.activity==='lift'||!slow(a,2.2)||!slow(b,2.2))continue;
+  // Use the last recorded position before pausing as the anchor; a resumed
+  // indoor GPS fix may be much less reliable. Do not locate a hut by guess.
+  const c={lat:a.lat,lon:a.lon};
+  const nearby=(p:RoutePoint)=>reliable(p)&&distance(c,p)<=35&&p.activity!=='lift'&&slow(p,2.2);
+  if(points.slice(before+1,after).some(p=>!nearby(p)||p.activity==='ski'))continue;
+  let first=before,last=after;
+  while(first>cursor&&pause.start-points[first-1].elapsedMs!<=90000&&connected(points[first-1],points[first])&&nearby(points[first-1])&&
+    (points[first-1].activity!=='ski'||slow(points[first-1],1.5)))first--;
+  // The first resumed fix is often poor; subsequent accepted fixes may
+  // arrive only milliseconds apart. Keep true post-resume gaps separate.
+  while(last+1<points.length&&points[last+1].elapsedMs!-pause.end<=180000&&connected(points[last],points[last+1])&&nearby(points[last+1])&&points[last+1].activity!=='ski')last++;
+  // Only merge at the actual pause. Incoming and outgoing anchors share
+  // a location but are explicitly separated; no line spans the pause.
+  while(cursor<first)display.push(points[cursor++]);
+  display.push({...points[first],...c,stationary:true});
+  display.push({...points[last],...c,stationary:true,breakBefore:true,estimatedBefore:undefined,liftGapCandidate:undefined,activity:undefined});
+  markers.push({...c,start:pause.start,end:pause.end,durationMs:pause.end-pause.start,kind:'pause'});
+  cursor=last+1;
+ }
+ while(cursor<points.length)display.push(points[cursor++]);
+ return {points:display,markers};
+}
+
 type StopGroup={first:number;last:number;start:number;end:number;durationMs:number;confirmed:RoutePoint[]};
 /** Group temporally adjacent confirmed stops BEFORE simplifying the geometry.
  * The between-stop time is not included in the measured stop duration. */
@@ -51,7 +89,7 @@ function stopGroups(points:readonly RoutePoint[],intervals:readonly LiftInterval
   const first=byTime.get(start),last=byTime.get(end);
   if(first===undefined||last===undefined||last-first<2)continue;
   const confirmed=points.slice(first,last+1),c=center(confirmed);
-  if(confirmed.some((p,i)=>!Number.isFinite(p.lat)||!Number.isFinite(p.lon)||(i>0&&!connected(confirmed[i-1],p))||distance(c,p)>MAX_RADIUS_M))continue;
+  if(confirmed.some((p,i)=>p.stationary||!Number.isFinite(p.lat)||!Number.isFinite(p.lon)||(i>0&&!connected(confirmed[i-1],p))||distance(c,p)>MAX_RADIUS_M))continue;
   const prev=groups.at(-1);
   if(prev&&first>prev.last&&start-prev.end<=30000){
    const joined=[...prev.confirmed,...confirmed],anchor=center(joined);
@@ -71,8 +109,9 @@ function stopGroups(points:readonly RoutePoint[],intervals:readonly LiftInterval
 
 /** Display only: one anchor for one local stop zone, including low-speed
  * approach/departure jitter. Never bridge recording gaps or lift travel. */
-export function collapseStationaryRoute(points:readonly RoutePoint[],intervals:readonly LiftInterval[]=[]):{points:RoutePoint[];markers:StopMarker[]}{
- const display:RoutePoint[]=[],markers:StopMarker[]=[];let cursor=0;
+export function collapseStationaryRoute(rawPoints:readonly RoutePoint[],intervals:readonly LiftInterval[]=[],pauses:readonly ManualPause[]=[]):{points:RoutePoint[];markers:StopMarker[]}{
+ const {points,markers}=pauseZones(rawPoints,pauses);
+ const display:RoutePoint[]=[];let cursor=0;
  const groups=stopGroups(points,intervals);
  for(let k=0;k<groups.length;k++){
   const group=groups[k],c=center(group.confirmed);
@@ -81,7 +120,7 @@ export function collapseStationaryRoute(points:readonly RoutePoint[],intervals:r
   let first=group.first,last=group.last;
   const nextStop=groups[k+1]?.first??points.length;
   const local=(p:RoutePoint,approach:boolean)=>{
-   if(p.activity==='lift'||!accuracy(p))return false;
+   if(p.stationary||p.activity==='lift'||!accuracy(p))return false;
    const d=distance(c,p),r=Math.min(16,3.5*p.gpsAccuracyM!);
    // The final few fixes of a ski approach can already be within positional
    // uncertainty even while the delayed GNSS speed is still nonzero.
@@ -95,7 +134,7 @@ export function collapseStationaryRoute(points:readonly RoutePoint[],intervals:r
   while(hi+1<points.length-1&&hi+1<nextStop&&points[hi+1].elapsedMs!-group.end<=45000&&connected(points[hi],points[hi+1])&&local(points[hi+1],false))hi++;
   const skiContext=lo>0&&points[lo-1].activity==='ski'&&points[hi+1]?.activity==='ski'&&connected(points[hi],points[hi+1]);
   // Where no ski context exists, only absorb nearby unclassified drift.
-  const eligible=(p:RoutePoint)=>!p.activity&&accuracy(p)&&slow(p,1)&&!p.strongMotion&&distance(c,p)<=Math.min(10,p.gpsAccuracyM!*1.15);
+  const eligible=(p:RoutePoint)=>!p.stationary&&!p.activity&&accuracy(p)&&slow(p,1)&&!p.strongMotion&&distance(c,p)<=Math.min(10,p.gpsAccuracyM!*1.15);
   while(display.length&&first>0){
    const p=display.at(-1)!;
    if(p.stationary||p.elapsedMs!==points[first-1].elapsedMs||!connected(p,points[first])||
@@ -112,7 +151,7 @@ export function collapseStationaryRoute(points:readonly RoutePoint[],intervals:r
   cursor=last+1;
  }
  while(cursor<points.length)display.push(points[cursor++]);
- return {points:collapseUncertainLoops(display),markers};
+ return {points:collapseUncertainLoops(display),markers:markers.sort((a,b)=>a.start-b.start)};
 }
 export function stopDuration(ms:number){
  const s=Math.floor(Math.max(0,ms)/1000),h=Math.floor(s/3600),m=Math.floor(s/60)%60;

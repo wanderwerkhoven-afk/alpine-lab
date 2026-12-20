@@ -10,8 +10,8 @@ import {collapseStationaryRoute,stopDuration} from '../visualization/stationaryR
 import type {LiftInterval} from '../analytics/activity.ts';
 import type {RoutePoint} from '../analytics/session.ts';
 
-export function SessionRouteMap({points:rawPoints,stillIntervals,fallback}:{points:RoutePoint[];stillIntervals:LiftInterval[];fallback:ReactNode}){
- const {points,markers}=useMemo(()=>collapseStationaryRoute(rawPoints,stillIntervals),[rawPoints,stillIntervals]);
+export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,fallback}:{points:RoutePoint[];stillIntervals:LiftInterval[];pauseIntervals?: (LiftInterval&{open?:boolean})[];fallback:ReactNode}){
+ const {points,markers}=useMemo(()=>collapseStationaryRoute(rawPoints,stillIntervals,pauseIntervals),[rawPoints,stillIntervals,pauseIntervals]);
  const container=useRef<HTMLDivElement>(null);
  const viewport=useRef<HTMLDialogElement>(null);
  const [expanded,setExpanded]=useState(false);
@@ -46,7 +46,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,fallback}:{poin
    const coordinates=points.map(({lat,lon}):[number,number]=>[lon,lat]);
    const bounds=new M.LngLatBounds(coordinates[0],coordinates[0]);
    for(const coordinate of coordinates)bounds.extend(coordinate);
-   const stops:FeatureCollection<Point,{duration:string}>={type:'FeatureCollection',features:markers.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:stopDuration(p.durationMs??p.end-p.start)}}))};
+   const stops:FeatureCollection<Point,{duration:string;label:string}>={type:'FeatureCollection',features:markers.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:stopDuration(p.durationMs??p.end-p.start),label:p.kind==='pause'?'Pauze':'Stilstand'}}))};
    const routes=(ways:readonly LiftWay[])=>{
     const paths=liftDisplayPaths(points,ways);
     const data:FeatureCollection<LineString,{color:string}>={type:'FeatureCollection',features:paths.flatMap(path=>{
@@ -83,10 +83,10 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,fallback}:{poin
     const card=document.createElement('div');card.className='route-stop-card';card.setAttribute('role','status');
     const icon=document.createElement('span');icon.className='route-stop-icon';icon.setAttribute('aria-hidden','true');
     const content=document.createElement('div');content.className='route-stop-copy';
-    const label=document.createElement('span');label.className='route-stop-label';label.textContent='Stilstand';
+    const label=document.createElement('span');label.className='route-stop-label';label.textContent=String(f.properties?.label??'Stilstand');
     const duration=document.createElement('strong');duration.className='route-stop-value';duration.textContent=String(f.properties?.duration??'').replace(/(\d)([ums])/g,'$1 $2');
     content.append(label,duration);
-    const close=document.createElement('button');close.type='button';close.className='route-stop-close';close.setAttribute('aria-label','Stilstandnotitie sluiten');
+    const close=document.createElement('button');close.type='button';close.className='route-stop-close';close.setAttribute('aria-label','Notitie sluiten');
     const popup=new M.Popup({offset:12,closeButton:false,closeOnClick:true,focusAfterOpen:false,className:'alpine-stop-popup',maxWidth:'none'});
     close.addEventListener('click',event=>{event.stopPropagation();popup.remove();});
     card.append(icon,content,close);
@@ -152,7 +152,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,fallback}:{poin
   {failed&&<p className="hint" role="status">Kaartachtergrond niet beschikbaar. Je GPS-route staat op het raster.</p>}
   {points.length>0&&<div className="session-route-legend" aria-label="Routekleuren">
    {([['lift','Lift'],['ski','Skiën'],['unknown','Niet ingedeeld']] as const).map(([kind,label])=><span key={kind}><i style={{background:routeColors[kind]}}/>{label}</span>)}
-   {markers.length>0&&<span><i className="route-stop-legend"/>Stilstand</span>}
+   {markers.length>0&&<span><i className="route-stop-legend"/>{markers.some(p=>p.kind==='pause')?'Stilstand / pauze':'Stilstand'}</span>}
   </div>}
   {showMap&&status==='ready'&&liftStatus!=='idle'&&<p className="hint" role="status">{liftStatus==='matched'?'Liftlijnen uit OpenStreetMap · geschatte kaartweergave':liftStatus==='loading'?'Liftlijnen controleren…':liftStatus==='failed'?'Liftkaartgegevens niet beschikbaar · GPS-route getoond':'Geen zekere liftmatch · GPS-route getoond'}</p>}
  </>;

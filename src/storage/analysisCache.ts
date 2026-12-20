@@ -3,7 +3,7 @@ import type {Analysis,RoutePoint} from '../analytics/session.ts';
 import type {Session} from '../sensors/types.ts';
 
 // Bump whenever analytics semantics or the cached data shape change.
-export const ANALYSIS_CACHE_VERSION=21;
+export const ANALYSIS_CACHE_VERSION=22;
 export type SessionSummary=Pick<Analysis,'distanceM'|'descentM'|'speedMax'|'gMax'|'elapsedMs'|'activity'>&{route:RoutePoint[];runCount:number|null;turnCount:number|null};
 export type CacheRecord<T>={id:string;version:number;signature:string;sampleCount:number;value:T};
 export function cacheable(session:Session){return session.status==='stopped'||session.status==='interrupted';}
@@ -37,5 +37,5 @@ export function thumbnailRoute(points:readonly RoutePoint[],limit=600):RoutePoin
  return output;
 }
 export function summarizeAnalysis(a:Analysis):SessionSummary{
- return {distanceM:a.distanceM,descentM:a.descentM,speedMax:a.speedMax,gMax:a.gMax,elapsedMs:a.elapsedMs,activity:{...a.activity},route:thumbnailRoute(collapseStationaryRoute(a.route,a.activity.stillIntervals).points),runCount:a.runAnalysis.count,turnCount:a.imuTurns.available?a.imuTurns.turns.length:null};
+ return {distanceM:a.distanceM,descentM:a.descentM,speedMax:a.speedMax,gMax:a.gMax,elapsedMs:a.elapsedMs,activity:{...a.activity},route:thumbnailRoute(collapseStationaryRoute(a.route,a.activity.stillIntervals,a.pauseIntervals).points),runCount:a.runAnalysis.count,turnCount:a.imuTurns.available?a.imuTurns.turns.length:null};
 }
