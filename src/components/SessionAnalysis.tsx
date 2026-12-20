@@ -157,7 +157,7 @@ function PauseTimeline({a,session}:{a:Analysis;session:Session}){
      }}>
       <input aria-label="Pauzenaam" value={draft} maxLength={MAX_PAUSE_NAME_LENGTH} placeholder="Pauze" autoFocus disabled={saving} onChange={event=>setDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'&&!saving)setEditing(null);}}/>
       <div className="pause-name-actions"><button type="submit" className="primary" disabled={saving}>Opslaan</button><button type="button" disabled={saving} onClick={()=>{setEditing(null);setError('');}}>Annuleren</button></div>
-     </form>:editable?<button type="button" className="pause-name-button" disabled={!ready||saving} aria-label={'Pauzenaam wijzigen: '+(name||'Pauze')+' om '+formatTime(p.start)} onClick={()=>{setDraft(name);setEditing(p.start);setError('');}}>{name||'Pauze'} <span aria-hidden="true">✎</span></button>:<strong>{name||'Pauze'}</strong>}
+     </form>:editable?<button type="button" className="pause-name-button" disabled={!ready||saving} aria-label={'Pauzenaam wijzigen: '+(name||'Pauze')+' om '+formatTime(p.start)} onClick={()=>{setDraft(name);setEditing(p.start);setError('');}}>{name||'Pauze'}</button>:<strong>{name||'Pauze'}</strong>}
      <span>{formatTime(p.start)} – {formatTime(p.end)}{p.open?' · tot laatste meetpunt':''}</span>
     </div>
     <span className="pause-duration">{shortDuration(p.end-p.start)}</span>
