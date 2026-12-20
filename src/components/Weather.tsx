@@ -1,6 +1,6 @@
 import {DashboardSnow,SessionSnow} from './SnowConditions.tsx';
 import React,{useEffect,useMemo,useState} from 'react';
-import {AREAS,dateKey,activeWeatherHours,fetchWeather,getSelectedArea,identifyArea,readWeather,requestKey,saveSelectedArea,weatherLabel,type CachedWeather,type WeatherArea,type WeatherModel,type WeatherRequest} from '../weather/weather.ts';
+import {AREAS,dateKey,activeWeatherHours,fetchWeather,identifyArea,readWeather,requestKey,weatherLabel,type CachedWeather,type WeatherArea,type WeatherModel,type WeatherRequest} from '../weather/weather.ts';
 import type {Session} from '../sensors/types.ts';
 import type {Analysis} from '../analytics/session.ts';
 
@@ -71,9 +71,9 @@ function Hourly({model,compact=false}:{model:WeatherModel;compact?:boolean}){
 function Sources({area,cached}:{area:WeatherArea;cached?:CachedWeather|null}){
  return <div className="weather-source"><a href={area.bergfex} target="_blank" rel="noopener noreferrer">Bergfex · sneeuwbericht, liften & webcams ↗</a><p className="hint">Modelgegevens: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · representatieve hoogtes{cached?' · opgehaald '+new Date(cached.fetchedAt).toLocaleString('nl-NL',{timeZone:'Europe/Vienna',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''}</p></div>;
 }
-export function WeatherDashboard({compact=false,enabled,onOpen,onBack}:{compact?:boolean;enabled:boolean;onOpen?:()=>void;onBack?:()=>void}){
- const [area,setArea]=useState(getSelectedArea);const r=useWeather({area},enabled);const c=r.value;
- const change=(id:string)=>{const next=AREAS.find(a=>a.id===id);if(next){setArea(next);saveSelectedArea(id)}};
+export function WeatherDashboard({area,onAreaChange,compact=false,enabled,onOpen,onBack}:{area:WeatherArea;onAreaChange:(area:WeatherArea)=>void;compact?:boolean;enabled:boolean;onOpen?:()=>void;onBack?:()=>void}){
+ const r=useWeather({area},enabled);const c=r.value;
+ const change=(id:string)=>{const next=AREAS.find(a=>a.id===id);if(next)onAreaChange(next);};
  return <>{!compact&&<div className="section-title"><h2 className="page-title">Bergweer</h2><button onClick={onBack}>Terug</button></div>}<section className="panel weather-panel weather-dashboard"><div className="section-title weather-heading"><h2>{compact?'Bergweer':'Vandaag'}</h2>{compact?<button className="weather-forecast-link" onClick={onOpen}>Verwachting <span aria-hidden="true">↗</span></button>:<button className="text-button" disabled={!enabled||r.loading} onClick={r.refresh}>Vernieuwen</button>}</div><AreaSelect value={area.id} onChange={change}/>{c?<div className="weather-levels"><Current model={c.data.valley} title="Dal" height={area.valley}/><Current model={c.data.mountain} title="Berg" height={area.mountain}/></div>:<p className="hint">{r.loading?'Weer ophalen…':!enabled?'Weer ophalen gepauzeerd tijdens de opname.':'Weer momenteel niet beschikbaar.'}</p>}{r.error&&c&&<p className="hint">Offline of bron niet bereikbaar · laatst opgeslagen weer.</p>}{r.error&&!c&&<button disabled={!enabled} onClick={r.refresh}>Probeer opnieuw</button>}{c&&<div className="weather-hour-panel"><h3>Komende uren · berg</h3><Hourly model={c.data.mountain} compact={compact}/></div>}{!compact&&c&&<><h3>5 dagen · berg</h3><ForecastDays model={c.data.mountain}/><h3>5 dagen · dal</h3><ForecastDays model={c.data.valley}/></>}<DashboardSnow key={area.id} area={area} cached={c} compact={compact} enabled={enabled}/><Sources area={area} cached={c}/></section></>;
 }
 export function SessionWeather({session,analysis,enabled}:{session:Session;analysis:Analysis;enabled:boolean}){

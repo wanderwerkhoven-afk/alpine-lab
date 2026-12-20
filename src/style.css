@@ -291,3 +291,14 @@ body:has(.session-route-viewport:modal){overflow:hidden}
 .weather-hour-strip strong{color:var(--ink);font-size:1.04rem}
 .weather-hour-strip .weather-hour-current{color:var(--accent);font-weight:750;border-radius:8px;background:var(--active-surface)}
 .weather-hour-icon{font-size:1.55rem;line-height:1.25}
+
+.start-area-tile{background:var(--panel)}
+.start-area-summary{display:grid;grid-template-columns:clamp(54px,18vw,82px) minmax(0,1fr);align-items:center;gap:clamp(10px,3vw,16px)}
+.start-area-summary h2{margin:0 0 4px;font-size:clamp(1.05rem,4.7vw,1.43rem);line-height:1.13;letter-spacing:-.03em;overflow-wrap:anywhere}
+.start-area-summary p{margin:0;color:var(--muted);font-size:.8rem}
+.start-area-terrain{position:relative;overflow:hidden;isolation:isolate;aspect-ratio:1;border-radius:12px;background:linear-gradient(148deg,#eaf1f3,#a9bdc9);box-shadow:inset 0 0 0 1px #fff5}
+.start-area-terrain::before,.start-area-terrain::after{content:"";position:absolute;inset:0}
+.start-area-terrain::before{background:linear-gradient(133deg,#8ba3b4 0 39%,#c6d6de 40% 66%,#f1f5f6 67%);clip-path:polygon(0 53%,17% 36%,31% 42%,55% 11%,74% 40%,100% 24%,100% 100%,0 100%)}
+.start-area-terrain::after{background:linear-gradient(150deg,#f8fbfc,#b9cdda);clip-path:polygon(0 80%,26% 57%,44% 64%,59% 46%,75% 62%,100% 47%,100% 100%,0 100%)}
+.start-area-tile button{margin-top:12px}
+.start-area-tile .hint{font-size:.74rem;line-height:1.4}
