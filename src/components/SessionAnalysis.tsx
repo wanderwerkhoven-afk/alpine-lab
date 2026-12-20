@@ -1,5 +1,5 @@
 import {adventureDuration} from '../analytics/adventure.ts';
-import {activityPaths,routeColors,smoothLiftPath} from '../visualization/routeActivity.ts';
+import {activityPaths,routeColors,smoothLiftPath,smoothSkiPath} from '../visualization/routeActivity.ts';
 import {SessionWeather} from './Weather.tsx';
 import type {LiftInterval} from '../analytics/activity.ts';
 import {SessionRouteMap} from './SessionRouteMap.tsx';
@@ -90,7 +90,7 @@ export function Route({points,compact=false,showActivity=false}:{points:RoutePoi
   for(const path of activityPaths(points)){
    x.beginPath();x.strokeStyle=routeColors[path.kind];
    const segment=path.indices.map(index=>points[index]);
-   const line=path.kind==='lift'?smoothLiftPath(segment):segment;
+   const line=path.kind==='lift'?smoothLiftPath(segment):path.kind==='ski'?smoothSkiPath(segment):segment;
    line.forEach((p,i)=>{
     const xCoord=px((p.lon-refLon)*Math.cos(refLat*rad)),yCoord=py(p.lat-refLat);
     if(i===0)x.moveTo(xCoord,yCoord);else x.lineTo(xCoord,yCoord);

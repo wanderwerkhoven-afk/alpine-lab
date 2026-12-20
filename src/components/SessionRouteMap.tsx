@@ -1,6 +1,6 @@
 import 'leaflet/dist/leaflet.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import {routeColors} from '../visualization/routeActivity.ts';
+import {routeColors,smoothSkiPath} from '../visualization/routeActivity.ts';
 import {liftDisplayPaths,type LiftWay} from '../visualization/liftMatching.ts';
 import {loadOsmLifts} from '../visualization/osmLifts.ts';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
@@ -45,7 +45,8 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
    const routes=(ways:readonly LiftWay[])=>{
     const paths=liftDisplayPaths(points,ways);
     const data:FeatureCollection<LineString,{color:string}>={type:'FeatureCollection',features:paths.flatMap(path=>{
-     const coords=path.points.map(({lat,lon})=>[lon,lat]);
+     const line=path.kind==='ski'?smoothSkiPath(path.points):path.points;
+     const coords=line.map(({lat,lon})=>[lon,lat]);
      if(coords.length<2)return [];
      const geometry:LineString={type:'LineString',coordinates:coords};
      return [{type:'Feature',geometry,properties:{color:routeColors[path.kind]}}];
@@ -59,7 +60,7 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
     style:{version:8,sources:{
      osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,
       attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
-     route:{type:'geojson',data:routes([]).data},
+     route:{type:'geojson',data:routes([]).data,tolerance:.12},
     },layers:[
      {id:'basemap',type:'raster',source:'osm',paint:{'raster-saturation':winterRef.current?-1:0}},
      {id:'route-outline',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':8}},

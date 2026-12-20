@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {activityPaths,smoothLiftPath} from '../src/visualization/routeActivity.ts';
+import {activityPaths,smoothLiftPath,smoothSkiPath} from '../src/visualization/routeActivity.ts';
 import type {RoutePoint} from '../src/analytics/session.ts';
 
 test('straight lift gaps keep their green path beyond ordinary interpolation',()=>{
@@ -67,4 +67,14 @@ test('a slow mid-station join stays green through a turn and a GPS position jump
  points[5].liftGapCandidate=false;
  assert.equal(paths().some(path=>path.estimated),false);
  assert.ok(paths().some(path=>path.kind==='unknown'));
+});
+test('ski display rounds a corner within its measured edges and preserves endpoints',()=>{
+ const points=[{lat:47,lon:13},{lat:47.0001,lon:13},{lat:47.0001,lon:13.0002}];
+ const curve=smoothSkiPath(points);
+ assert.equal(curve[0],points[0]);
+ assert.equal(curve.at(-1),points[2]);
+ assert.ok(curve.length>points.length);
+ assert.ok(curve.every(p=>p.lat>=47&&p.lat<=47.0001&&p.lon>=13&&p.lon<=13.0002));
+ assert.ok(!curve.includes(points[1]));
+ assert.deepEqual(smoothSkiPath(points.slice(0,2)),points.slice(0,2));
 });

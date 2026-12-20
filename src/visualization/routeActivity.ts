@@ -111,3 +111,33 @@ export function smoothLiftPath(points:readonly RoutePoint[]):readonly RoutePoint
  }
  return filtered.filter((_,i)=>keep.has(i));
 }
+
+/** Round each visible ski-route corner within its two observed edges. */
+export function smoothSkiPath(points:readonly RoutePoint[]):readonly RoutePoint[]{
+ if(points.length<3)return points;
+ const result:RoutePoint[]=[points[0]];
+ const metersPerDegree=111195;
+ const lonScale=metersPerDegree*Math.cos(points[0].lat*Math.PI/180);
+ const blend=(a:RoutePoint,b:RoutePoint,t:number):RoutePoint=>({
+  lat:a.lat+(b.lat-a.lat)*t,lon:a.lon+(b.lon-a.lon)*t,
+ });
+ for(let i=1;i<points.length-1;i++){
+  const a=points[i-1],b=points[i],c=points[i+1];
+  const ax=(b.lon-a.lon)*lonScale,ay=(b.lat-a.lat)*metersPerDegree;
+  const bx=(c.lon-b.lon)*lonScale,by=(c.lat-b.lat)*metersPerDegree;
+  const incoming=Math.hypot(ax,ay),outgoing=Math.hypot(bx,by);
+  if(incoming<.5||outgoing<.5||(ax*bx+ay*by)/(incoming*outgoing)>.995){
+   result.push(b);continue;
+  }
+  const trim=Math.min(6,incoming*.35,outgoing*.35);
+  const from=blend(b,a,trim/incoming),to=blend(b,c,trim/outgoing);
+  result.push(from);
+  for(let step=1;step<5;step++){
+   const t=step/5;
+   result.push(blend(blend(from,b,t),blend(b,to,t),t));
+  }
+  result.push(to);
+ }
+ result.push(points[points.length-1]);
+ return result;
+}
