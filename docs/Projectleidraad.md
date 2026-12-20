@@ -68,3 +68,4 @@ TypeScript/JavaScript, browser DeviceMotion/DeviceOrientation/Geolocation, Index
 - Meetrecords en exports blijven de bron; quota-/cachefouten mogen het opslaan van ruwe gegevens niet onmogelijk maken. Actieve/gepauzeerde sessies gebruiken geen definitieve analysecache.
 
 - Het overzicht Jouw ski-avontuur toont de netto gemeten sessieduur (zonder gemarkeerde handmatige pauzes). Werkelijk niet-ingedeelde tijd blijft zichtbaar. De aparte pauzetijdlijn bewaart de daadwerkelijke pauze-intervallen, ook zonder opgegeven reden.
+- Stopt de gebruiker expliciet binnen maximaal tien minuten na de laatste pauze, dan eindigt de afgeleide tijdlijn bij het pauzebegin; die afsluitende pauze en reden worden niet weergegeven. Eerdere pauzes en langere afsluitende pauzes blijven staan. Ruwe markers en export blijven ongewijzigd.

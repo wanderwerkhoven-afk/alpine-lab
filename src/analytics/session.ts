@@ -11,6 +11,27 @@ export type PlotPoint={t:number;y:number;breakBefore?:boolean;fixTimestampMs?:nu
 export type RoutePoint={lat:number;lon:number;elapsedMs?:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;activity?:'lift'|'ski'};
 export type Analysis={activity:ActivityDuration;restReferences:RestReference[];count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;pauseIntervals:{start:number;end:number;open?:boolean}[];speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];filteredLoad:PlotPoint[];pauseReasons:{t:number;reason:string}[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>;imuTurns:ImuTurnAnalysis};
 export type AnalysisSample=Sample|(Pick<Motion,"kind"|"elapsedMs"|"gLoad"|"phase">)|{kind:"imu-bin";elapsedMs:number;imu:ImuPoint};
+const MAX_TERMINAL_PAUSE_MS=10*60*1000;
+// Only an explicit stop during a short final pause qualifies. Keep the
+// original stop and pause markers in storage/export; trim derived analysis.
+function terminalPauseCutoff(session:Session,sorted:readonly AnalysisSample[]):number|null{
+ if(session.status!=='stopped')return null;
+ let pauseStart:number|null=null,cutoff:number|null=null,stopAt:number|null=null,lastTime:number|null=null;
+ for(const sample of sorted){
+  const t=sample.elapsedMs;
+  if(!Number.isFinite(t)||t<0)continue;
+  lastTime=t;
+  if(sample.kind!=='marker')continue;
+  if(sample.label==='pause'){pauseStart??=t;cutoff=null;stopAt=null;}
+  else if(sample.label==='resume'||sample.label==='start'){pauseStart=null;cutoff=null;stopAt=null;}
+  else if(sample.label==='stop'){
+   stopAt=t;
+   cutoff=pauseStart!==null&&t-pauseStart<=MAX_TERMINAL_PAUSE_MS?pauseStart:null;
+   pauseStart=null;
+  }
+ }
+ return stopAt===lastTime?cutoff:null;
+}
 export function analyzeSession(session:Session,samples:AnalysisSample[],totalCount=samples.length):Analysis{
  const a:Analysis={activity:{skiMs:0,liftMs:0,stillMs:0,unknownMs:0,liftIntervals:[],skiIntervals:[]},restReferences:[],count:totalCount,motionCount:0,gpsAccepted:0,gpsRejected:0,distanceM:null,descentM:null,speedMax:null,gMax:null,elapsedMs:0,pausedMs:null,pauseIntervals:[],speed:[],distanceTrend:[],descentEvents:[],speedSources:{system:0,position:0},altitude:[],load:[],filteredLoad:[],pauseReasons:[],route:[],runAnalysis:{runs:[],count:null,incomplete:false},turnAnalysis:{turns:[],comparisons:0},imuTurns:{turns:[],eligibleMs:0,observedMs:0,signSource:'prototype',signCorrelation:null,signSamples:0,rejected:0,available:false}};
  const velocity=new VelocityEngine();
@@ -20,8 +41,9 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
  const turnFixes:(Position|null)[]=[];const activityFixes:ActivityFix[]=[];let activityBreak=true,activityPaused=false;
  let previous:Position|null=null,previousFix:number|null=null,baseline:number|null=null,lastMotion:number|null=null,pauseStart:number|null=null,pausedTime=0,pauseSeen=false,baselineMotion=true,distanceBreak=true,pocketValid=false;
  const sorted=[...samples].sort((a,b)=>a.elapsedMs-b.elapsedMs);
+ const cutoff=terminalPauseCutoff(session,sorted);
  for(const sample of sorted){
-  if(!Number.isFinite(sample.elapsedMs)||sample.elapsedMs<0)continue;
+  if(!Number.isFinite(sample.elapsedMs)||sample.elapsedMs<0||(cutoff!==null&&sample.elapsedMs>cutoff))continue;
   const t=sample.elapsedMs;a.elapsedMs=Math.max(a.elapsedMs,t);
   if(sample.kind==='imu-bin'){if(session.pocket)imuPoints.push(sample.imu);continue;}
   if(sample.kind==='marker'){
@@ -40,7 +62,11 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
    if(['pause','resume','page_hidden','page_visible','recording_recovered','stop','start'].includes(sample.label)){previous=null;baseline=null;baselineMotion=true;distanceBreak=true;turnFixes.push(null);velocity.reset();}
    if(sample.label.startsWith('gps_error_'))velocity.reset();
    if(sample.label==='pause'){pauseStart??=t;pauseSeen=true;}
-   if((sample.label==='resume'||sample.label==='stop')&&pauseStart!==null){a.pauseIntervals.push({start:pauseStart,end:t});pausedTime+=Math.max(0,t-pauseStart);pauseStart=null;}
+   if((sample.label==='resume'||sample.label==='stop')&&pauseStart!==null){
+    if(sample.label==='stop'&&cutoff===pauseStart){a.pauseReasons=a.pauseReasons.filter(r=>r.t!==pauseStart);}
+    else{a.pauseIntervals.push({start:pauseStart,end:t});pausedTime+=Math.max(0,t-pauseStart);}
+    pauseStart=null;
+   }
    continue;
   }
   if(sample.kind==='motion'){
@@ -99,7 +125,10 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
    ...(estimatedBefore?{estimatedBefore:true}:{}),
    ...(plausibleGap||shortPositionJump?{liftGapCandidate:true}:{})});previous=sample;
  }
- if(pauseStart!==null){a.pauseIntervals.push({start:pauseStart,end:a.elapsedMs,open:true});pausedTime+=Math.max(0,a.elapsedMs-pauseStart);}
+ if(pauseStart!==null){
+  if(cutoff===pauseStart){a.pauseReasons=a.pauseReasons.filter(r=>r.t!==pauseStart);}
+  else{a.pauseIntervals.push({start:pauseStart,end:a.elapsedMs,open:true});pausedTime+=Math.max(0,a.elapsedMs-pauseStart);}
+ }
  if(pauseSeen)a.pausedMs=pausedTime;
  else if(sorted.some(s=>s.kind==='marker'&&s.label==='start'))a.pausedMs=0;
  a.speedMax=velocity.peakMps===null?null:velocity.peakMps*3.6;

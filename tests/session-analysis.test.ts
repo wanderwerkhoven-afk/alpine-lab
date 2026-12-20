@@ -13,8 +13,9 @@ test('pause reason markers update the active pause and never invent a reason',()
  const marker=(t:number,label:string):Sample=>({kind:'marker',sessionId:'test',timestampMs:1000+t,elapsedMs:t,label});
  const a=analyzeSession(session,[marker(0,'start'),marker(1000,'pause'),marker(1000,'pause_reason:"Koffiepauze"'),marker(1000,'pause_reason:"Lunchpauze"'),marker(5000,'resume'),marker(6000,'pause'),marker(6000,'pause_reason:""'),marker(7000,'stop')]);
  assert.deepEqual(a.pauseReasons,[{t:1000,reason:'Lunchpauze'}]);
- assert.equal(a.pausedMs,5000);
- assert.deepEqual(a.pauseIntervals,[{start:1000,end:5000},{start:6000,end:7000}]);
+ assert.equal(a.pausedMs,4000);
+ assert.deepEqual(a.pauseIntervals,[{start:1000,end:5000}]);
+ assert.equal(a.elapsedMs,6000);
  assert.deepEqual(adventureDuration(a),{elapsed:2000,unknown:2000});
 });
 test('short GPS gaps get a visual bridge while pauses and longer gaps stay open',()=>{
@@ -48,4 +49,32 @@ test('net adventure duration preserves truly unknown time and classified duratio
  const a=analyzeSession(session,[]);
  assert.deepEqual(adventureDuration({...a,elapsedMs:10000,pausedMs:3000,activity:{...a.activity,skiMs:2000,liftMs:3000,stillMs:1000,unknownMs:4000}}),{elapsed:7000,unknown:1000});
  assert.deepEqual(adventureDuration({...a,elapsedMs:10000,pausedMs:null,activity:{...a.activity,unknownMs:10000}}),{elapsed:10000,unknown:10000});
+});
+
+test('terminal pause of at most ten minutes is trimmed from analysis, not raw markers',()=>{
+ const marker=(t:number,label:string):Sample=>({kind:'marker',sessionId:'test',timestampMs:1000+t,elapsedMs:t,label});
+ for(const delay of [0,1000,600000]){
+  const rows=[marker(0,'start'),marker(10000,'pause'),marker(10000,'pause_reason:"Koffie"'),marker(10000+delay,'stop')];
+  const snapshot=structuredClone(rows);
+  const a=analyzeSession(session,rows);
+  assert.equal(a.elapsedMs,10000);
+  assert.equal(a.pausedMs,0);
+  assert.deepEqual(a.pauseIntervals,[]);
+  assert.deepEqual(a.pauseReasons,[]);
+  assert.deepEqual(adventureDuration(a),{elapsed:10000,unknown:10000});
+  assert.deepEqual(rows,snapshot);
+ }
+});
+test('long terminal pause, resumed pause and interrupted recording remain visible',()=>{
+ const marker=(t:number,label:string):Sample=>({kind:'marker',sessionId:'test',timestampMs:1000+t,elapsedMs:t,label});
+ const start=marker(0,'start'),pause=marker(10000,'pause');
+ const long=analyzeSession(session,[start,pause,marker(610001,'stop')]);
+ assert.equal(long.elapsedMs,610001);assert.equal(long.pausedMs,600001);
+ assert.deepEqual(long.pauseIntervals,[{start:10000,end:610001}]);
+ const resumed=analyzeSession(session,[start,pause,marker(20000,'resume'),marker(21000,'stop')]);
+ assert.equal(resumed.elapsedMs,21000);assert.equal(resumed.pausedMs,10000);
+ assert.deepEqual(resumed.pauseIntervals,[{start:10000,end:20000}]);
+ const interrupted=analyzeSession({...session,status:'interrupted'},[start,pause,marker(20000,'recording_recovered')]);
+ assert.equal(interrupted.elapsedMs,20000);assert.equal(interrupted.pausedMs,10000);
+ assert.deepEqual(interrupted.pauseIntervals,[{start:10000,end:20000,open:true}]);
 });
