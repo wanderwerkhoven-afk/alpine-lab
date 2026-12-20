@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {pauseName,updatePauseNames,preservePauseNames,MAX_PAUSE_NAME_LENGTH} from '../src/storage/pauseNames.ts';
+import {hidePause,pauseName,updatePauseNames,preservePauseNames,MAX_PAUSE_NAME_LENGTH} from '../src/storage/pauseNames.ts';
 import {cacheRecord,matchesCache} from '../src/storage/analysisCache.ts';
 import type {Session} from '../src/sensors/types.ts';
 const session:Session={id:'test',startedAt:100,endedAt:300,status:'stopped',gpsEnabled:true,motionEnabled:true};
@@ -22,4 +22,12 @@ test('editing a pause is metadata-only: raw/cache identity is unchanged',()=>{
  assert.deepEqual(preservePauseNames({...session,status:'recording'},updated).pauseNames,names);
  assert.throws(()=>updatePauseNames({...session,status:'recording'},20,'new'));
  assert.throws(()=>updatePauseNames(session,NaN,'new'));
+});
+test('removing a pause from the overview survives session saves without changing analysis identity',()=>{
+ const updated={...session,hiddenPauseStarts:hidePause(session,10.5)};
+ assert.deepEqual(hidePause(updated,10.5),[10.5]);
+ assert.deepEqual(hidePause(updated,20),[10.5,20]);
+ assert.deepEqual(preservePauseNames({...session,status:'recording'},updated).hiddenPauseStarts,[10.5]);
+ assert.equal(matchesCache(cacheRecord(session,100,{}),updated),true);
+ assert.throws(()=>hidePause({...session,status:'recording'},20));
 });

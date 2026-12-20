@@ -13,7 +13,7 @@ import {curveValue,nearestObservation} from '../visualization/chartSelection.ts'
 import {canvasColor,watchCanvasTheme} from '../theme/canvas.ts';
 import type {Session} from '../sensors/types.ts';
 import {type Analysis,type PlotPoint,type RoutePoint} from '../analytics/session.ts';
-import {getSessionAnalysis,getPauseNames,renamePause} from '../storage/db.ts';
+import {getSessionAnalysis,getPauseDisplay,renamePause,removePauseFromOverview} from '../storage/db.ts';
 import {pauseName,MAX_PAUSE_NAME_LENGTH} from '../storage/pauseNames.ts';
 import {runSpeedDetails} from '../analytics/runDetails.ts';
 import type {SkiRun} from '../analytics/runs.ts';
@@ -126,22 +126,30 @@ function AdventureDuration({a}:{a:Analysis}){
  </section>;
 }
 function PauseTimeline({a,session}:{a:Analysis;session:Session}){
- const pauses=a.pauseIntervals;
+ const [hidden,setHidden]=useState(session.hiddenPauseStarts??[]);
+ const pauses=a.pauseIntervals.filter(p=>!hidden.includes(p.start));
  const editable=session.status==='stopped'||session.status==='interrupted';
  const [names,setNames]=useState<Record<string,string>>(session.pauseNames??{}),[ready,setReady]=useState(!editable);
  const [editing,setEditing]=useState<number|null>(null),[draft,setDraft]=useState(''),[saving,setSaving]=useState(false),[error,setError]=useState('');
  useEffect(()=>{
-  if(!editable||!pauses.length)return;
+  if(!editable||!a.pauseIntervals.length)return;
   let mounted=true;
-  void getPauseNames(session.id).then(value=>{if(mounted){setNames(value);setReady(true);}}).catch(()=>{if(mounted)setError('Pauzenamen konden niet worden geladen.');});
+  void getPauseDisplay(session.id).then(value=>{if(mounted){setNames(value.names);setHidden(value.hidden);setReady(true);}}).catch(()=>{if(mounted)setError('Pauzenamen konden niet worden geladen.');});
   return()=>{mounted=false;};
- },[session.id,editable,pauses.length]);
+ },[session.id,editable,a.pauseIntervals.length]);
  if(!pauses.length)return null;
+ const remove=async(start:number)=>{
+  if(saving||!window.confirm('Deze pauze uit het overzicht verwijderen?'))return;
+  setSaving(true);setError('');
+  try{setHidden(await removePauseFromOverview(session.id,start));setEditing(null);}
+  catch{setError('Pauze kon niet worden verwijderd. Probeer opnieuw.');}
+  finally{setSaving(false);}
+ };
  const formatTime=(t:number)=>new Date(session.startedAt+t).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'});
  const total=Math.max(1,a.elapsedMs);
  const reasons=new Map(a.pauseReasons.map(p=>[p.t,p.reason]));
  return <section className="panel pause-timeline-panel">
-  <div className="section-title"><h2>Pauzes</h2><strong className="pause-total">{shortDuration(a.pausedMs??0)}</strong></div>
+  <div className="section-title"><h2>Pauzes</h2><strong className="pause-total">{shortDuration(pauses.reduce((sum,p)=>sum+p.end-p.start,0))}</strong></div>
   <div className="pause-day-track" role="img" aria-label="Pauzes op de tijdlijn van de volledige sessie">
    {pauses.map(p=><i key={p.start} style={{left:(p.start/total*100)+'%',width:((p.end-p.start)/total*100)+'%'}}/>)}
   </div>
@@ -157,8 +165,8 @@ function PauseTimeline({a,session}:{a:Analysis;session:Session}){
       finally{setSaving(false);}
      }}>
       <input aria-label="Pauzenaam" value={draft} maxLength={MAX_PAUSE_NAME_LENGTH} placeholder="Pauze" autoFocus disabled={saving} onChange={event=>setDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'&&!saving)setEditing(null);}}/>
-      <div className="pause-name-actions"><button type="submit" className="primary" disabled={saving}>Opslaan</button><button type="button" disabled={saving} onClick={()=>{setEditing(null);setError('');}}>Annuleren</button></div>
-     </form>:editable?<button type="button" className="pause-name-button" disabled={!ready||saving} aria-label={'Pauzenaam wijzigen: '+(name||'Pauze')+' om '+formatTime(p.start)} onClick={()=>{setDraft(name);setEditing(p.start);setError('');}}>{name||'Pauze'}</button>:<strong>{name||'Pauze'}</strong>}
+      <div className="pause-name-actions"><button type="submit" className="primary" disabled={saving}>Opslaan</button><button type="button" disabled={saving} onClick={()=>{setEditing(null);setError('');}}>Annuleren</button><button type="button" className="danger" disabled={saving} onClick={()=>void remove(p.start)}>Verwijderen</button></div>
+     </form>:editable?<button type="button" className="pause-name-button" disabled={!ready||saving} aria-label={'Pauze bewerken: '+(name||'Pauze')+' om '+formatTime(p.start)} onClick={()=>{setDraft(name);setEditing(p.start);setError('');}}>{name||'Pauze'}</button>:<strong>{name||'Pauze'}</strong>}
      <span>{formatTime(p.start)} – {formatTime(p.end)}{p.open?' · tot laatste meetpunt':''}</span>
     </div>
     <span className="pause-duration">{shortDuration(p.end-p.start)}</span>

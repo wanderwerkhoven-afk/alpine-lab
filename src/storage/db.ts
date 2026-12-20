@@ -1,6 +1,6 @@
 import {dateKey,identifyArea,fetchWeather,type WeatherArea,type CachedWeather} from '../weather/weather.ts';
 import {makeSnowModel,mergeSnowSnapshot,readResortReport,snapshotFor,type ResortReport,type SnowSnapshot} from '../weather/snow.ts';
-import {preservePauseNames,updatePauseNames} from './pauseNames.ts';
+import {hidePause,preservePauseNames,updatePauseNames} from './pauseNames.ts';
 import {analyzeSession,type Analysis} from '../analytics/session.ts';
 import {cacheable,cacheRecord,matchesCache,summarizeAnalysis,type CacheRecord,type SessionSummary} from './analysisCache.ts';
 import {ImuBinner,projectTurnMotion} from '../analytics/imuTurns.ts';
@@ -43,10 +43,10 @@ export async function saveSession(s:Session){await writeWithCache(['sessions'],t
  const store=t.objectStore('sessions'),current=store.get(s.id);
  current.onsuccess=()=>{const merged=preservePauseNames(s,current.result);store.put({...merged,snowSnapshots:current.result?.snowSnapshots??merged.snowSnapshots});invalidate(t,s.id);};
 });}
-export async function getPauseNames(id:string):Promise<Record<string,string>>{
+export async function getPauseDisplay(id:string){
  const session=await query<Session|undefined>('sessions',o=>o.get(id));
  if(!session)throw Error('Sessie niet gevonden.');
- return session.pauseNames??{};
+ return {names:session.pauseNames??{},hidden:session.hiddenPauseStarts??[]};
 }
 export async function renamePause(id:string,start:number,name:string):Promise<Record<string,string>>{
  let updated:Record<string,string>={};
@@ -62,6 +62,21 @@ export async function renamePause(id:string,start:number,name:string):Promise<Re
   };
  });
  return updated;
+}
+export async function removePauseFromOverview(id:string,start:number):Promise<number[]>{
+ let hidden:number[]=[];
+ await write('sessions',store=>{
+  const request=store.get(id);
+  request.onsuccess=()=>{
+   const session:Session|undefined=request.result;
+   try{
+    if(!session)throw Error('Sessie niet gevonden.');
+    hidden=hidePause(session,start);
+    store.put({...session,hiddenPauseStarts:hidden});
+   }catch{store.transaction.abort();}
+  };
+ });
+ return hidden;
 }
 export async function renameSession(id:string,name:string){
  const trimmed=name.trim();
