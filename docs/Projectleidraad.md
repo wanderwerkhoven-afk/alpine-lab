@@ -73,3 +73,5 @@ TypeScript/JavaScript, browser DeviceMotion/DeviceOrientation/Geolocation, Index
 ## Kaartcorrectie van liftlijnen
 - De online kaart kan gemeten liftstukken visueel op OSM-aerialway-geometrie leggen. Een reeks bevestigde liftpunten, voldoende voortgang en nabijheid tot dezelfde kabel zijn vereist; ambigue parallelle kabels, harde onderbrekingen en ski-edges worden niet geforceerd gekoppeld. De kaart vermeldt de geschatte weergave; classificatie, ruwe GPS, statistieken en export veranderen niet.
 - Overpass ontvangt uitsluitend een afgeronde regionale bounding box wanneer de kaart wordt geopend. De kaartgeometrie wordt lokaal hergebruikt gedurende zeven dagen; indien offline of niet beschikbaar blijft de normale GPS-weergave actief.
+
+- Achteraf gewijzigde pauzenamen zijn lokale sessiemetadata, gekoppeld aan het originele pauzebegin. Een lege naam toont “Pauze”; de oorspronkelijke markers en de analysecache blijven onveranderd.

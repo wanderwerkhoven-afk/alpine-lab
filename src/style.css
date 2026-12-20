@@ -232,3 +232,11 @@ body:has(.session-route-viewport:modal){overflow:hidden}
 .pause-timeline-list li strong{font-size:13px;font-weight:650;overflow-wrap:anywhere}
 .pause-timeline-list li>div span,.pause-duration{color:var(--muted);font-variant-numeric:tabular-nums}
 .pause-duration{white-space:nowrap;flex-shrink:0;font-weight:650}
+
+.pause-entry{flex:1}
+.pause-name-button{background:none;border:0;padding:0;min-height:32px;text-align:left;justify-self:start;max-width:100%;font-size:13px;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
+.pause-name-button span{font-size:12px;margin-left:4px;color:var(--muted)}
+.pause-name-form{display:grid;gap:6px;min-width:0}
+.pause-name-form input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;min-width:0;width:100%;padding:8px;font-size:16px}
+.pause-name-actions{display:flex;flex-wrap:wrap;gap:5px}
+.pause-name-actions button{min-height:36px;padding:6px 9px;font-size:11px}

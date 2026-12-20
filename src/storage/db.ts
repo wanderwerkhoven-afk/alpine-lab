@@ -1,3 +1,4 @@
+import {preservePauseNames,updatePauseNames} from './pauseNames.ts';
 import {analyzeSession,type Analysis} from '../analytics/session.ts';
 import {cacheable,cacheRecord,matchesCache,summarizeAnalysis,type CacheRecord,type SessionSummary} from './analysisCache.ts';
 import {ImuBinner,projectTurnMotion} from '../analytics/imuTurns.ts';
@@ -36,7 +37,30 @@ async function writeWithCache(stores:string[],run:(t:IDBTransaction)=>void){
   try{run(t);}catch(e){t.abort();reject(e);}
  });
 }
-export async function saveSession(s:Session){await writeWithCache(['sessions'],t=>{t.objectStore('sessions').put(s);invalidate(t,s.id);});}
+export async function saveSession(s:Session){await writeWithCache(['sessions'],t=>{
+ const store=t.objectStore('sessions'),current=store.get(s.id);
+ current.onsuccess=()=>{store.put(preservePauseNames(s,current.result));invalidate(t,s.id);};
+});}
+export async function getPauseNames(id:string):Promise<Record<string,string>>{
+ const session=await query<Session|undefined>('sessions',o=>o.get(id));
+ if(!session)throw Error('Sessie niet gevonden.');
+ return session.pauseNames??{};
+}
+export async function renamePause(id:string,start:number,name:string):Promise<Record<string,string>>{
+ let updated:Record<string,string>={};
+ await write('sessions',store=>{
+  const request=store.get(id);
+  request.onsuccess=()=>{
+   const session:Session|undefined=request.result;
+   try{
+    if(!session)throw Error('Sessie niet gevonden.');
+    updated=updatePauseNames(session,start,name);
+    store.put({...session,pauseNames:updated});
+   }catch{store.transaction.abort();}
+  };
+ });
+ return updated;
+}
 export async function renameSession(id:string,name:string){
  const trimmed=name.trim();
  await write('sessions',store=>{

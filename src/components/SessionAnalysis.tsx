@@ -12,7 +12,8 @@ import {curveValue,nearestObservation} from '../visualization/chartSelection.ts'
 import {canvasColor,watchCanvasTheme} from '../theme/canvas.ts';
 import type {Session} from '../sensors/types.ts';
 import {type Analysis,type PlotPoint,type RoutePoint} from '../analytics/session.ts';
-import {getSessionAnalysis} from '../storage/db.ts';
+import {getSessionAnalysis,getPauseNames,renamePause} from '../storage/db.ts';
+import {pauseName,MAX_PAUSE_NAME_LENGTH} from '../storage/pauseNames.ts';
 import {runSpeedDetails} from '../analytics/runDetails.ts';
 import type {SkiRun} from '../analytics/runs.ts';
 import {compactTrend} from '../visualization/kpiTrends.ts';
@@ -125,6 +126,15 @@ function AdventureDuration({a}:{a:Analysis}){
 }
 function PauseTimeline({a,session}:{a:Analysis;session:Session}){
  const pauses=a.pauseIntervals;
+ const editable=session.status==='stopped'||session.status==='interrupted';
+ const [names,setNames]=useState<Record<string,string>>(session.pauseNames??{}),[ready,setReady]=useState(!editable);
+ const [editing,setEditing]=useState<number|null>(null),[draft,setDraft]=useState(''),[saving,setSaving]=useState(false),[error,setError]=useState('');
+ useEffect(()=>{
+  if(!editable||!pauses.length)return;
+  let mounted=true;
+  void getPauseNames(session.id).then(value=>{if(mounted){setNames(value);setReady(true);}}).catch(()=>{if(mounted)setError('Pauzenamen konden niet worden geladen.');});
+  return()=>{mounted=false;};
+ },[session.id,editable,pauses.length]);
  if(!pauses.length)return null;
  const formatTime=(t:number)=>new Date(session.startedAt+t).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'});
  const total=Math.max(1,a.elapsedMs);
@@ -135,10 +145,25 @@ function PauseTimeline({a,session}:{a:Analysis;session:Session}){
    {pauses.map(p=><i key={p.start} style={{left:(p.start/total*100)+'%',width:((p.end-p.start)/total*100)+'%'}}/>)}
   </div>
   <div className="pause-day-labels"><span>{formatTime(0)}</span><span>{formatTime(a.elapsedMs)}</span></div>
-  <ol className="pause-timeline-list">{pauses.map(p=><li key={p.start}>
-   <div><strong>{reasons.get(p.start)??'Pauze'}</strong><span>{formatTime(p.start)} – {formatTime(p.end)}{p.open?' · tot laatste meetpunt':''}</span></div>
-   <span className="pause-duration">{shortDuration(p.end-p.start)}</span>
-  </li>)}</ol>
+  <ol className="pause-timeline-list">{pauses.map(p=>{
+   const name=pauseName(names,p.start,reasons.get(p.start));
+   return <li key={p.start}>
+    <div className="pause-entry">
+     {editing===p.start?<form className="pause-name-form" onSubmit={async event=>{
+      event.preventDefault();if(saving)return;setSaving(true);setError('');
+      try{setNames(await renamePause(session.id,p.start,draft));setEditing(null);}
+      catch{setError('Pauzenaam niet opgeslagen. Probeer opnieuw.');}
+      finally{setSaving(false);}
+     }}>
+      <input aria-label="Pauzenaam" value={draft} maxLength={MAX_PAUSE_NAME_LENGTH} placeholder="Pauze" autoFocus disabled={saving} onChange={event=>setDraft(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'&&!saving)setEditing(null);}}/>
+      <div className="pause-name-actions"><button type="submit" className="primary" disabled={saving}>Opslaan</button><button type="button" disabled={saving} onClick={()=>{setEditing(null);setError('');}}>Annuleren</button></div>
+     </form>:editable?<button type="button" className="pause-name-button" disabled={!ready||saving} aria-label={'Pauzenaam wijzigen: '+(name||'Pauze')+' om '+formatTime(p.start)} onClick={()=>{setDraft(name);setEditing(p.start);setError('');}}>{name||'Pauze'} <span aria-hidden="true">✎</span></button>:<strong>{name||'Pauze'}</strong>}
+     <span>{formatTime(p.start)} – {formatTime(p.end)}{p.open?' · tot laatste meetpunt':''}</span>
+    </div>
+    <span className="pause-duration">{shortDuration(p.end-p.start)}</span>
+   </li>;
+  })}</ol>
+  {error&&<p className="hint" role="alert">{error}</p>}
  </section>;
 }
 function Tile({name,value,unit,trend}:{name:string;value:string;unit?:string;trend?:ReactNode}){return <div className={'metric'+(trend?' metric-trend':'')}><span>{name}</span><div className="value">{value}<small>{unit}</small></div>{trend}</div>}
