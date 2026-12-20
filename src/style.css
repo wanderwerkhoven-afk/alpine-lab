@@ -314,4 +314,23 @@ body:has(.session-route-viewport:modal){overflow:hidden}
 .start-area-location-actions a{font-size:.68rem;color:var(--muted)}
 .start-area-location-status:empty{display:none}
 
-.route-stop-legend{background:#7d8b99;border:1px solid #fff;box-shadow:0 0 0 1px #7d8b99;border-radius:50%!important;width:8px!important;height:8px!important}.route-stop-tooltip{position:absolute;left:12px;bottom:12px;z-index:3;padding:9px 13px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);font-weight:650;font-size:.85rem;pointer-events:none;box-shadow:0 3px 12px #0002}.session-route-viewport:modal .route-stop-tooltip{bottom:calc(env(safe-area-inset-bottom) + 18px);left:calc(env(safe-area-inset-left) + 12px)}
+.route-stop-legend{background:#7d8b99;border:1px solid #fff;box-shadow:0 0 0 1px #7d8b99;border-radius:50%!important;width:8px!important;height:8px!important}.route-stop-tooltip{position:absolute;left:12px;bottom:12px;z-index:3;max-width:calc(100% - 24px)}.session-route-viewport:modal .route-stop-tooltip{bottom:calc(env(safe-area-inset-bottom) + 18px);left:calc(env(safe-area-inset-left) + 12px)}
+
+/* Stop annotations: use the same semantic palette as the session cards,
+   with an independent, touch-sized close control. */
+.route-stop-card{display:flex;align-items:center;gap:11px;width:max-content;max-width:100%;padding:12px 10px 12px 12px;border:1px solid var(--line);border-radius:15px;background:var(--panel);color:var(--ink);font:inherit;box-shadow:0 5px 22px #0003}
+.route-stop-icon{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:36px;height:36px;flex:0 0 36px;border-radius:11px;background:var(--active-surface);color:var(--accent)}
+.route-stop-icon::before,.route-stop-icon::after{content:"";width:4px;height:14px;background:currentColor;border-radius:2px}
+.route-stop-copy{display:grid;min-width:0;gap:3px}
+.route-stop-label{color:var(--muted);font-size:12px;font-weight:650;line-height:1.2}
+.route-stop-value{color:var(--accent);font-size:24px;line-height:1.1;font-weight:850;letter-spacing:-.7px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.route-stop-card .route-stop-close{position:relative;display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;margin:0 0 0 5px;border:1px solid var(--line);border-radius:11px;background:var(--button);color:var(--ink);cursor:pointer}
+.route-stop-close::before,.route-stop-close::after{content:"";position:absolute;width:15px;height:2px;background:currentColor;border-radius:1px;transform:rotate(45deg)}
+.route-stop-close::after{transform:rotate(-45deg)}
+.route-stop-card .route-stop-close:active{background:var(--active-surface)}
+.alpine-stop-popup{font-family:inherit;color:var(--ink)}
+.alpine-stop-popup .maplibregl-popup-content{padding:0;background:transparent;border-radius:15px;box-shadow:none}
+.alpine-stop-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,.alpine-stop-popup.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,.alpine-stop-popup.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip{border-top-color:var(--panel)}
+.alpine-stop-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip,.alpine-stop-popup.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,.alpine-stop-popup.maplibregl-popup-anchor-top-right .maplibregl-popup-tip{border-bottom-color:var(--panel)}
+.alpine-stop-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip{border-right-color:var(--panel)}
+.alpine-stop-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip{border-left-color:var(--panel)}

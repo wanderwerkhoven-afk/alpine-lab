@@ -4,7 +4,7 @@ import {routeColors,smoothSkiPath} from '../visualization/routeActivity.ts';
 import {liftDisplayPaths,type LiftWay} from '../visualization/liftMatching.ts';
 import {loadOsmLifts} from '../visualization/osmLifts.ts';
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
-import type {GeoJSONSource,Map as RouteMap} from 'maplibre-gl';
+import type {GeoJSONSource,Map as RouteMap,Popup as RoutePopup} from 'maplibre-gl';
 import type {FeatureCollection,LineString,Point} from 'geojson';
 import {collapseStationaryRoute,stopDuration} from '../visualization/stationaryRoute.ts';
 import type {LiftInterval} from '../analytics/activity.ts';
@@ -38,6 +38,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,fallback}:{poin
   let disposed=false;
   setLiftStatus('idle');
   let map:RouteMap|undefined;
+  let stopPopup:RoutePopup|undefined;
   const timer=window.setTimeout(()=>setStatus('failed'),15000);
   const observer=new ResizeObserver(()=>map?.resize());
   void import('maplibre-gl').then(M=>{
@@ -78,7 +79,18 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,fallback}:{poin
    map.on('click','stop-hit',event=>{
     const f=event.features?.[0];if(!map||!f||f.geometry.type!=='Point')return;
     const [lon,lat]=f.geometry.coordinates;
-    new M.Popup({offset:8,closeButton:true}).setLngLat([lon,lat]).setText('Stilstand · '+String(f.properties?.duration??'')).addTo(map);
+    stopPopup?.remove();
+    const card=document.createElement('div');card.className='route-stop-card';card.setAttribute('role','status');
+    const icon=document.createElement('span');icon.className='route-stop-icon';icon.setAttribute('aria-hidden','true');
+    const content=document.createElement('div');content.className='route-stop-copy';
+    const label=document.createElement('span');label.className='route-stop-label';label.textContent='Stilstand';
+    const duration=document.createElement('strong');duration.className='route-stop-value';duration.textContent=String(f.properties?.duration??'').replace(/(\d)([ums])/g,'$1 $2');
+    content.append(label,duration);
+    const close=document.createElement('button');close.type='button';close.className='route-stop-close';close.setAttribute('aria-label','Stilstandnotitie sluiten');
+    const popup=new M.Popup({offset:12,closeButton:false,closeOnClick:true,focusAfterOpen:false,className:'alpine-stop-popup',maxWidth:'none'});
+    close.addEventListener('click',event=>{event.stopPropagation();popup.remove();});
+    card.append(icon,content,close);
+    stopPopup=popup.setLngLat([lon,lat]).setDOMContent(card).addTo(map);
    });
    map.on('mouseenter','stop-hit',()=>{if(map)map.getCanvas().style.cursor='pointer'});
    map.on('mouseleave','stop-hit',()=>{if(map)map.getCanvas().style.cursor=''});
@@ -110,6 +122,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,fallback}:{poin
    window.clearTimeout(timer);
    observer.disconnect();
    mapRef.current=null;
+   stopPopup?.remove();
    map?.remove();
   };
  },[showMap,points,markers]);
