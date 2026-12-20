@@ -1,3 +1,5 @@
+import {dateKey,identifyArea,fetchWeather,type WeatherArea,type CachedWeather} from '../weather/weather.ts';
+import {makeSnowModel,mergeSnowSnapshot,readResortReport,snapshotFor,type ResortReport,type SnowSnapshot} from '../weather/snow.ts';
 import {preservePauseNames,updatePauseNames} from './pauseNames.ts';
 import {analyzeSession,type Analysis} from '../analytics/session.ts';
 import {cacheable,cacheRecord,matchesCache,summarizeAnalysis,type CacheRecord,type SessionSummary} from './analysisCache.ts';
@@ -39,7 +41,7 @@ async function writeWithCache(stores:string[],run:(t:IDBTransaction)=>void){
 }
 export async function saveSession(s:Session){await writeWithCache(['sessions'],t=>{
  const store=t.objectStore('sessions'),current=store.get(s.id);
- current.onsuccess=()=>{store.put(preservePauseNames(s,current.result));invalidate(t,s.id);};
+ current.onsuccess=()=>{const merged=preservePauseNames(s,current.result);store.put({...merged,snowSnapshots:current.result?.snowSnapshots??merged.snowSnapshots});invalidate(t,s.id);};
 });}
 export async function getPauseNames(id:string):Promise<Record<string,string>>{
  const session=await query<Session|undefined>('sessions',o=>o.get(id));
@@ -103,7 +105,7 @@ export async function closeInterrupted(s:Session){
  const finished:Session={...s,status:'interrupted',endedAt:last?.timestampMs??s.startedAt};
  await saveSession(finished);
  // A cache miss or quota error may never turn a saved session into a failed save.
- await getSessionAnalysis(finished).catch(()=>{});
+ const analysis=await getSessionAnalysis(finished).catch(()=>null);if(analysis)void captureSessionSnow(finished,analysis).catch(()=>{});
 }
 
 // Read only bounded batches from the existing store, without a schema migration.
@@ -197,4 +199,36 @@ export async function getSessionSummary(session:Session):Promise<SessionSummary|
  const cached=await query<CacheRecord<SessionSummary>|undefined>('sessionSummaries',o=>o.get(session.id)).catch(()=>undefined);
  if(matchesCache(cached,session))return cached.value;
  return summarizeAnalysis(await getSessionAnalysis(session));
+}
+
+export async function getSessionSnow(id:string,areaId:string):Promise<SnowSnapshot|undefined>{
+ return (await query<Session|undefined>('sessions',o=>o.get(id)))?.snowSnapshots?.[areaId];
+}
+export async function saveSessionSnow(session:Session,snapshot:SnowSnapshot):Promise<SnowSnapshot|undefined>{
+ let result:SnowSnapshot|undefined;
+ await write('sessions',store=>{
+  const req=store.get(session.id);
+  req.onsuccess=()=>{const current:Session|undefined=req.result;
+   if(!current||!cacheable(current)||current.startedAt!==session.startedAt||current.endedAt!==session.endedAt||snapshot.sessionDate!==dateKey(current.startedAt))return;
+   result=mergeSnowSnapshot(current.snowSnapshots?.[snapshot.areaId],snapshot);
+   store.put({...current,snowSnapshots:{...current.snowSnapshots,[snapshot.areaId]:result}});
+  };
+ });
+ return result;
+}
+export async function captureSessionSnow(session:Session,analysis:Analysis,area=identifyArea(analysis.route),cached?:CachedWeather,allowFetch=true):Promise<SnowSnapshot|undefined>{
+ if(!cacheable(session)||!area||analysis.elapsedMs<=0)return;
+ const existing=await getSessionSnow(session.id,area.id);
+ if(existing?.model)return existing;
+ const report=readResortReport(area,dateKey(session.startedAt));
+ const manual=snapshotFor(area,session.startedAt,undefined,report);
+ if(manual)await saveSessionSnow(session,manual);
+ const c=cached??(allowFetch?await fetchWeather({area,start:session.startedAt,end:session.startedAt+analysis.elapsedMs}).catch(()=>undefined):undefined);
+ const model=c?makeSnowModel(c,session.startedAt):undefined;
+ const snapshot=snapshotFor(area,session.startedAt,model,report);
+ return snapshot?await saveSessionSnow(session,snapshot):existing;
+}
+export async function saveSessionResortReport(session:Session,area:WeatherArea,report:ResortReport):Promise<SnowSnapshot|undefined>{
+ const snapshot=snapshotFor(area,session.startedAt,undefined,report);
+ return snapshot?saveSessionSnow(session,snapshot):undefined;
 }

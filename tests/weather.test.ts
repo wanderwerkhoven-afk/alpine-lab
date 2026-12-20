@@ -8,7 +8,7 @@ test('forecast uses representative valley and mountain elevations',()=>{
 test('historical requests and cache are keyed by Austrian local dates',()=>{
  const s=Date.parse('2026-12-19T00:30:00+01:00'), e=s+3600000;
  const r={area,start:s,end:e};const url=new URL(weatherUrl(r,Date.parse('2027-01-01')));
- assert.equal(url.hostname,'historical-forecast-api.open-meteo.com');assert.equal(url.searchParams.get('start_date'),'2026-12-19');assert.match(cacheKey(r),/2026-12-19:2026-12-19$/);
+ assert.equal(url.hostname,'historical-forecast-api.open-meteo.com');assert.equal(url.searchParams.get('start_date'),'2026-12-18');assert.match(cacheKey(r),/2026-12-19:2026-12-19$/);
 });
 test('session hours omit fully paused hours and preserve negative temperatures',()=>{
  const hourly={time:[start/1000,start/1000+3600,start/1000+7200],temperature_2m:[-4,-2,0],wind_gusts_10m:[12,20,15]};

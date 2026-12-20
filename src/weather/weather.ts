@@ -1,17 +1,17 @@
-export type WeatherArea={id:string;name:string;lat:number;lon:number;valley:number;mountain:number;bergfex:string};
+export type WeatherArea={id:string;name:string;lat:number;lon:number;valley:number;mountain:number;bergfex:string;reportUrl:string};
 export const AREAS:WeatherArea[]=[
- {id:'snow-space',name:'Snow Space Salzburg',lat:47.33,lon:13.33,valley:950,mountain:2000,bergfex:'https://www.bergfex.at/flachau/'},
- {id:'shuttleberg',name:'Shuttleberg Flachauwinkl–Kleinarl',lat:47.28,lon:13.33,valley:1000,mountain:1980,bergfex:'https://www.bergfex.at/kleinarl-flachauwinkl/'}
+ {id:'snow-space',name:'Snow Space Salzburg',lat:47.33,lon:13.33,valley:950,mountain:2000,bergfex:'https://www.bergfex.at/flachau/',reportUrl:'https://www.snow-space.com/de/winter/informationen-skigebiet/live/schneehoehen-flachau-wagrain-st.johann'},
+ {id:'shuttleberg',name:'Shuttleberg Flachauwinkl–Kleinarl',lat:47.28,lon:13.33,valley:1000,mountain:1980,bergfex:'https://www.bergfex.at/kleinarl-flachauwinkl/',reportUrl:'https://www.wagrain-kleinarl.at/de/winter/skifahren-snowboarden/pistenstatus.html'}
 ];
 export type Series={time:number[];[key:string]:(number|null)[]};
 export type WeatherModel={current?:Record<string,number|null>;hourly:Series;daily?:Series};
 export type WeatherData={valley:WeatherModel;mountain:WeatherModel};
 export type CachedWeather={fetchedAt:number;data:WeatherData};
 export type WeatherRequest={area:WeatherArea;start?:number;end?:number};
-const HOUR=3600000, DAY=24*HOUR, PREFIX='alpine-weather-v1:';
+const HOUR=3600000, DAY=24*HOUR, PREFIX='alpine-weather-v1:', SCHEMA='snow2:';
 export function dateKey(ms:number){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Vienna',year:'numeric',month:'2-digit',day:'2-digit'}).format(ms)}
 export function requestKey(r:WeatherRequest){return r.area.id+(r.start===undefined?':forecast':':history:'+dateKey(r.start)+':'+dateKey(r.end??r.start))}
-export function cacheKey(r:WeatherRequest){return PREFIX+requestKey(r)}
+export function cacheKey(r:WeatherRequest){return PREFIX+SCHEMA+requestKey(r)}
 export function getSelectedArea():WeatherArea{try{return AREAS.find(a=>a.id===localStorage.getItem(PREFIX+'area'))??AREAS[0]}catch{return AREAS[0]}}
 export function saveSelectedArea(id:string){try{localStorage.setItem(PREFIX+'area',id)}catch{/* storage unavailable */}}
 export function readWeather(r:WeatherRequest):CachedWeather|null{try{const x=JSON.parse(localStorage.getItem(cacheKey(r))??'null');return x&&Number.isFinite(x.fetchedAt)&&validModel(x.data?.mountain)&&validModel(x.data?.valley)?x:null}catch{return null}}
@@ -20,14 +20,14 @@ function storeWeather(r:WeatherRequest,c:CachedWeather){try{localStorage.setItem
 function validModel(x:unknown):x is WeatherModel {return !!x&&typeof x==='object'&&Array.isArray((x as WeatherModel).hourly?.time)&&Array.isArray((x as WeatherModel).hourly?.temperature_2m)}
 export function weatherUrl(r:WeatherRequest,now=Date.now()){
  const {area:a,start,end}=r;
- const hourly='temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,snowfall';
+ const hourly='temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,snowfall,snow_depth';
  const q=new URLSearchParams({latitude:a.lat+','+a.lat,longitude:a.lon+','+a.lon,elevation:a.valley+','+a.mountain,timezone:'Europe/Vienna',timeformat:'unixtime',wind_speed_unit:'kmh',hourly});
  let endpoint='https://api.open-meteo.com/v1/forecast';
- if(start===undefined){q.set('hourly',hourly+',snow_depth');q.set('current','temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m');q.set('daily','temperature_2m_max,temperature_2m_min,snowfall_sum,sunshine_duration,weather_code');q.set('forecast_days','5')}
+ if(start===undefined){q.set('past_days','1');q.set('current','temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m');q.set('daily','temperature_2m_max,temperature_2m_min,snowfall_sum,sunshine_duration,weather_code');q.set('forecast_days','5')}
  else{
   const until=end??start;
   if(!Number.isFinite(start)||!Number.isFinite(until)||until<start||until-start>7*DAY||start>now)throw Error('Geen geldig weerinterval.');
-  q.set('start_date',dateKey(start));q.set('end_date',dateKey(Math.min(until,now)));
+  q.set('start_date',dateKey(start-DAY));q.set('end_date',dateKey(Math.min(until,now)));
   if(start<now-7*DAY)endpoint='https://historical-forecast-api.open-meteo.com/v1/forecast';
  }
  return endpoint+'?'+q;

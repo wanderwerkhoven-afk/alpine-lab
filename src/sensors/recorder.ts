@@ -7,7 +7,7 @@ import type {Session,Sample,Motion,Orientation,Position,SensorStatus,Vec} from '
 import {finite,gLoad,sampleRate,segmentDistance} from '../physics/metrics.ts';
 import {motionComponents,normalizeInterval,lowPass,gpsQuality} from '../physics/pocket.ts';
 import {recoveryElapsed} from './recovery.ts';
-import {appendSamples,saveSession,lastSampleFor,getSessionAnalysis} from '../storage/db.ts';
+import {appendSamples,saveSession,lastSampleFor,getSessionAnalysis,captureSessionSnow} from '../storage/db.ts';
 
 type PermissionConstructor={requestPermission?:()=>Promise<string>};
 export type Snapshot={
@@ -197,7 +197,7 @@ export class Recorder{
    this.detach();this.releaseWake();this.dynamicCalibration.reset();if(this.calibration)this.invalidateCalibration('Kalibratie onderbroken door pauze of stoppen.');if(status==='stopped')this.closeCalibrationTone();if(status==='stopped')this.runs.finish(this.base().elapsedMs);else this.runs.pause(this.base().elapsedMs);const transitionBase=this.base();this.push({...transitionBase,kind:'marker',label:status==='paused'?'pause':'stop'});
    const session={...this.state.session,status,endedAt:status==='stopped'?Date.now():null,...(status==='paused'?{pauseReason:undefined,pauseElapsedMs:transitionBase.elapsedMs}:{})};this.state.session=session;this.lastMotion=null;this.lastGps=null;this.velocity.reset();this.state.altitudeBaseline=null;this.rates=[];this.filtered=null;
    await this.flush();await saveSession(session);
-   if(status==='stopped'){this.state.preparingAnalysis=true;this.emit(true);try{await getSessionAnalysis(session);}catch{/* Raw session is already saved. Retry from the library. */}finally{this.state.preparingAnalysis=false;}}
+   if(status==='stopped'){this.state.preparingAnalysis=true;this.emit(true);try{const analysis=await getSessionAnalysis(session);void captureSessionSnow(session,analysis).catch(()=>{});}catch{/* Raw session is already saved. Retry from the library. */}finally{this.state.preparingAnalysis=false;}}
   }catch(e){this.state.error='Opslaan mislukt: '+String(e);}finally{this.busy=false;this.emit(true);}
  }
  pause(){if(this.state.session?.status==='recording')return this.transition('paused');}
