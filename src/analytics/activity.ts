@@ -4,7 +4,7 @@ import {SPEED_POSITION_ACCURACY_M} from '../physics/velocity.ts';
 
 /** Estimates only, based on measured intervals; unobserved/unclassified time
  * remains separate from stationary time. Never use visual interpolation. */
-export type ActivityFix={t:number;speed:number|null;altitude:number|null;breakBefore?:boolean};
+export type ActivityFix={t:number;speed:number|null;altitude:number|null;weakSpeed?:number|null;breakBefore?:boolean};
 export type LiftInterval={start:number;end:number};
 export type ActivityDuration={skiMs:number;liftMs:number;stillMs:number;unknownMs:number;liftIntervals:LiftInterval[];skiIntervals:LiftInterval[]};
 const MAX_GAP=5000;
@@ -13,7 +13,8 @@ export function activityFix(p:Position,speed:number|null,breakBefore:boolean):Ac
  const measured=p.quality==='accepted'&&Number.isFinite(p.accuracyM)&&p.accuracyM>=0&&p.accuracyM<=SPEED_POSITION_ACCURACY_M?p.speedMps:null;
  const v=measured!==null&&Number.isFinite(measured)&&measured>=0&&measured<=60?measured:speed;
  const altitude=p.altitudeM!==null&&Number.isFinite(p.altitudeM)&&p.altitudeAccuracyM!==null&&Number.isFinite(p.altitudeAccuracyM)&&p.altitudeAccuracyM>=0&&p.altitudeAccuracyM<=15?p.altitudeM:null;
- return {t:p.elapsedMs,speed:v!==null&&Number.isFinite(v)&&v>=0&&v<=60?v:null,altitude,breakBefore};
+ const weakSpeed=p.quality==='accepted'&&p.accuracyM> SPEED_POSITION_ACCURACY_M&&p.accuracyM<=30&&p.speedMps!==null&&Number.isFinite(p.speedMps)&&p.speedMps>=0&&p.speedMps<=60?p.speedMps:null;
+ return {t:p.elapsedMs,weakSpeed,speed:v!==null&&Number.isFinite(v)&&v>=0&&v<=60?v:null,altitude,breakBefore};
 }
 // Extend a detected ascent through a consistent moving-speed block, including
 // flat or downhill sections. A steady descent alone does not confirm a lift.
@@ -148,8 +149,13 @@ export function activityDuration(fixes:readonly ActivityFix[],elapsedMs:number,r
    const run=runs[runIndex],inRun=!!run&&run.startMs<=mid&&run.endMs>=mid;
    const speed=p.speed!==null&&q.speed!==null?(p.speed+q.speed)/2:null;
    const withinRun=inRun&&p.t>=run.startMs&&q.t<=run.endMs;
-   if(!lift[i]&&!rest.has(i)&&speed!==null&&(speed>=2.5&&(inRun||falling[i])||speed>=1.2&&gradual[i]&&
-      p.altitude!==null&&q.altitude!==null&&q.altitude-p.altitude<=2)){
+   // Classification-only support from moderately accurate GPS. Never put this
+   // speed into the performance statistics, and require independent descent.
+   const supportingP=p.speed??p.weakSpeed??null,supportingQ=q.speed??q.weakSpeed??null;
+   const supported=withinRun&&speed===null&&falling[i]&&supportingP!==null&&supportingQ!==null&&
+      (supportingP+supportingQ)/2>=2.5&&Math.min(supportingP,supportingQ)>.5;
+   if(!lift[i]&&!rest.has(i)&&(supported||speed!==null&&(speed>=2.5&&(inRun||falling[i])||speed>=1.2&&gradual[i]&&
+      p.altitude!==null&&q.altitude!==null&&q.altitude-p.altitude<=2))){
     if(withinRun&&skiAnchor===run&&connectorStart!==null&&p.t-connectorStart<=MAX_SKI_CONNECTOR_MS){
      addSki(connectorStart,p.t);
     }
