@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import type {LatLngTuple,Map as LeafletMap} from 'leaflet';
+import {liveSkiArea} from '../weather/liveSkiArea.ts';
 import type {WeatherArea} from '../weather/weather.ts';
 
 export function LiveAreaTile({area,allowLocation}:{area:WeatherArea;allowLocation:boolean}){
@@ -8,6 +9,7 @@ export function LiveAreaTile({area,allowLocation}:{area:WeatherArea;allowLocatio
  const latest=useRef<LatLngTuple|null>(null);
  const [enabled,setEnabled]=useState(false);
  const [position,setPosition]=useState<LatLngTuple|null>(null);
+ const [nearbyArea,setNearbyArea]=useState<string>();
  const [tilesReady,setTilesReady]=useState(false);
  const [notice,setNotice]=useState('');
  const tracking=allowLocation&&enabled;
@@ -22,6 +24,7 @@ export function LiveAreaTile({area,allowLocation}:{area:WeatherArea;allowLocatio
    const next:LatLngTuple=[coords.latitude,coords.longitude];
    latest.current=next;
    setPosition(next);
+   setNearbyArea(liveSkiArea(coords.latitude,coords.longitude,coords.accuracy));
    setNotice('');
   },error=>{
    if(!active)return;
@@ -66,8 +69,8 @@ export function LiveAreaTile({area,allowLocation}:{area:WeatherArea;allowLocatio
    </div>
    <div>
     {hasPosition&&<p className="start-area-here"><span aria-hidden="true"/>Je bent hier</p>}
-    <h2>{area.name}</h2>
-    <p>{hasPosition?'Gekozen skigebied · Salzburg':'Salzburg, Oostenrijk'}</p>
+    <h2>{hasPosition?nearbyArea??'Live locatie':area.name}</h2>
+    <p>{hasPosition&&!nearbyArea?'Geen skigebied herkend':'Salzburg, Oostenrijk'}</p>
    </div>
   </div>
   {(allowLocation||notice)&&<div className="start-area-location-actions">
