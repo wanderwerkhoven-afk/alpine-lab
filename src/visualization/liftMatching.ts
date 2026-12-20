@@ -39,7 +39,7 @@ function geometry(way:LiftWay){
 type Match={start:number;end:number;way:number;path:Coordinate[];error:number;span:number};
 
 function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
- const g=geometry(way);if(!g)return [];
+ const candidateGeometry=geometry(way);if(!candidateGeometry)return [];const g=candidateGeometry;
  const projected=points.map(p=>valid(p)?g.project(p):null),matches:Match[]=[];
  let start=0;
  function consider(from:number,to:number){
