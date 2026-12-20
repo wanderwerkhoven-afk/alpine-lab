@@ -7,17 +7,15 @@ export function LiveAreaTile({area,allowLocation}:{area:WeatherArea;allowLocatio
  const host=useRef<HTMLDivElement>(null);
  const mapRef=useRef<LeafletMap|null>(null);
  const latest=useRef<LatLngTuple|null>(null);
- const [enabled,setEnabled]=useState(false);
  const [position,setPosition]=useState<LatLngTuple|null>(null);
  const [nearbyArea,setNearbyArea]=useState<string>();
  const [tilesReady,setTilesReady]=useState(false);
  const [notice,setNotice]=useState('');
- const tracking=allowLocation&&enabled;
- const hasPosition=tracking&&position!==null;
+ const hasPosition=allowLocation&&position!==null;
 
  useEffect(()=>{
-  if(!tracking)return;
-  if(!navigator.geolocation){setNotice('Locatie is niet beschikbaar op dit apparaat.');setEnabled(false);return;}
+  if(!allowLocation){setPosition(null);setNotice('');return;}
+  if(!navigator.geolocation){setNotice('Locatie is niet beschikbaar op dit apparaat.');return;}
   let active=true;
   const id=navigator.geolocation.watchPosition(({coords})=>{
    if(!active)return;
@@ -29,10 +27,10 @@ export function LiveAreaTile({area,allowLocation}:{area:WeatherArea;allowLocatio
   },error=>{
    if(!active)return;
    setNotice(error.code===1?'Locatietoegang is geweigerd.':'GPS-positie tijdelijk niet beschikbaar.');
-   if(error.code===1)setEnabled(false);
+   if(error.code===1){latest.current=null;setPosition(null);}
   },{maximumAge:5000,timeout:15000});
   return()=>{active=false;navigator.geolocation.clearWatch(id);latest.current=null;};
- },[tracking]);
+ },[allowLocation]);
 
  useEffect(()=>{
   const element=host.current;
@@ -57,11 +55,6 @@ export function LiveAreaTile({area,allowLocation}:{area:WeatherArea;allowLocatio
   if(hasPosition&&position)mapRef.current?.setView(position,15,{animate:false});
  },[hasPosition,position]);
 
- const toggle=()=>{
-  setNotice('');
-  setPosition(null);
-  setEnabled(!tracking);
- };
  return <>
   <div className="start-area-summary">
    <div className="start-area-terrain" aria-hidden="true">
@@ -73,12 +66,10 @@ export function LiveAreaTile({area,allowLocation}:{area:WeatherArea;allowLocatio
     <p>{hasPosition&&!nearbyArea?'Geen skigebied herkend':'Salzburg, Oostenrijk'}</p>
    </div>
   </div>
-  {(allowLocation||notice)&&<div className="start-area-location-actions">
-   {allowLocation&&<button type="button" className="text-button" aria-pressed={tracking}
-    onClick={toggle}>{tracking?'Live locatie stoppen':'Toon mijn locatie'}</button>}
-   {hasPosition&&tilesReady&&<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>}
+  {hasPosition&&tilesReady&&<div className="start-area-location-actions">
+   <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
   </div>}
   {allowLocation&&<p className="hint start-area-location-status" role="status">{notice||
-   (tracking&&!hasPosition?'GPS-locatie ophalen…':hasPosition&&!tilesReady?'Kaartachtergrond nog niet beschikbaar.':'')}</p>}
+   (!hasPosition?'GPS-locatie ophalen…':hasPosition&&!tilesReady?'Kaartachtergrond nog niet beschikbaar.':'')}</p>}
  </>;
 }
