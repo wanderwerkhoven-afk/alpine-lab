@@ -1,5 +1,7 @@
 import 'leaflet/dist/leaflet.css';
-import {activityPaths,routeColors,smoothLiftPath} from '../visualization/routeActivity.ts';
+import {routeColors} from '../visualization/routeActivity.ts';
+import {liftDisplayPaths,type LiftWay} from '../visualization/liftMatching.ts';
+import {loadOsmLifts} from '../visualization/osmLifts.ts';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import type {LatLngTuple,Map as LeafletMap} from 'leaflet';
 import type {RoutePoint} from '../analytics/session.ts';
@@ -9,6 +11,7 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
  const viewport=useRef<HTMLDialogElement>(null);
  const [expanded,setExpanded]=useState(false);
  const [view,setView]=useState<'grid'|'map'|'winter'>('grid');
+ const [liftStatus,setLiftStatus]=useState<'idle'|'loading'|'matched'|'unmatched'|'failed'>('idle');
  const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
 
  const failed=view!=='grid'&&status==='failed';
@@ -21,6 +24,7 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
   const host=container.current;
   if(!host)return;
   let disposed=false;
+  setLiftStatus('idle');
   let map:LeafletMap|undefined;
   const timer=window.setTimeout(()=>setStatus('failed'),15000);
   const observer=new ResizeObserver(()=>map?.invalidateSize());
@@ -29,18 +33,28 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
    map=L.map(host,{scrollWheelZoom:false,attributionControl:true});
    map.zoomControl.setPosition('bottomleft');
    const coordinates=points.map(({lat,lon}):LatLngTuple=>[lat,lon]);
-   const paths=activityPaths(points);
-   const segments=paths.map(path=>{
-    const route=path.indices.map(i=>points[i]);
-    return (path.kind==='lift'?smoothLiftPath(route):route).map(({lat,lon}):LatLngTuple=>[lat,lon]);
-   });
+   const routes=L.layerGroup().addTo(map);
    const lineOptions={lineCap:'round' as const,lineJoin:'round' as const,interactive:false};
-   L.polyline(segments,{...lineOptions,color:'#fff',weight:8}).addTo(map);
-   paths.forEach(({kind},i)=>{
-    const segment=segments[i],color=routeColors[kind];
-    if(segment.length===1)L.circleMarker(segment[0],{radius:3,color:'#fff',weight:1,fillColor:color,fillOpacity:1,interactive:false}).addTo(map!);
-    else L.polyline(segment,{...lineOptions,color,weight:5}).addTo(map!);
-   });
+   const draw=(ways:readonly LiftWay[])=>{
+    const paths=liftDisplayPaths(points,ways);
+    const segments=paths.map(path=>path.points.map(({lat,lon}):LatLngTuple=>[lat,lon]));
+    routes.clearLayers();
+    L.polyline(segments,{...lineOptions,color:'#fff',weight:8}).addTo(routes);
+    paths.forEach(({kind},i)=>{
+     const segment=segments[i],color=routeColors[kind];
+     if(segment.length===1)L.circleMarker(segment[0],{radius:3,color:'#fff',weight:1,fillColor:color,fillOpacity:1,interactive:false}).addTo(routes);
+     else L.polyline(segment,{...lineOptions,color,weight:5}).addTo(routes);
+    });
+    return paths.some(p=>p.matched);
+   };
+   draw([]);
+   // Fetch only after opening the map; the existing GPS display is immediate.
+   if(points.some(p=>p.activity==='lift')){
+    setLiftStatus('loading');
+    void loadOsmLifts(points).then(ways=>{
+     if(!disposed)setLiftStatus(ways.length&&draw(ways)?'matched':'unmatched');
+    }).catch(()=>{if(!disposed)setLiftStatus('failed');});
+   }
    map.fitBounds(L.latLngBounds(coordinates),{padding:[24,24],maxZoom:16});
    let loaded=false;
    const tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
@@ -96,5 +110,6 @@ export function SessionRouteMap({points,fallback}:{points:RoutePoint[];fallback:
   {points.length>0&&<div className="session-route-legend" aria-label="Routekleuren">
    {([['lift','Lift'],['ski','Skiën'],['unknown','Niet ingedeeld']] as const).map(([kind,label])=><span key={kind}><i style={{background:routeColors[kind]}}/>{label}</span>)}
   </div>}
+  {showMap&&status==='ready'&&liftStatus!=='idle'&&<p className="hint" role="status">{liftStatus==='matched'?'Liftlijnen uit OpenStreetMap · geschatte kaartweergave':liftStatus==='loading'?'Liftlijnen controleren…':liftStatus==='failed'?'Liftkaartgegevens niet beschikbaar · GPS-route getoond':'Geen zekere liftmatch · GPS-route getoond'}</p>}
  </>;
 }

@@ -69,3 +69,7 @@ TypeScript/JavaScript, browser DeviceMotion/DeviceOrientation/Geolocation, Index
 
 - Het overzicht Jouw ski-avontuur toont de netto gemeten sessieduur (zonder gemarkeerde handmatige pauzes). Werkelijk niet-ingedeelde tijd blijft zichtbaar. De aparte pauzetijdlijn bewaart de daadwerkelijke pauze-intervallen, ook zonder opgegeven reden.
 - Stopt de gebruiker expliciet binnen maximaal tien minuten na de laatste pauze, dan eindigt de afgeleide tijdlijn bij het pauzebegin; die afsluitende pauze en reden worden niet weergegeven. Eerdere pauzes en langere afsluitende pauzes blijven staan. Ruwe markers en export blijven ongewijzigd.
+
+## Kaartcorrectie van liftlijnen
+- De online kaart kan gemeten liftstukken visueel op OSM-aerialway-geometrie leggen. Een reeks bevestigde liftpunten, voldoende voortgang en nabijheid tot dezelfde kabel zijn vereist; ambigue parallelle kabels, harde onderbrekingen en ski-edges worden niet geforceerd gekoppeld. De kaart vermeldt de geschatte weergave; classificatie, ruwe GPS, statistieken en export veranderen niet.
+- Overpass ontvangt uitsluitend een afgeronde regionale bounding box wanneer de kaart wordt geopend. De kaartgeometrie wordt lokaal hergebruikt gedurende zeven dagen; indien offline of niet beschikbaar blijft de normale GPS-weergave actief.
