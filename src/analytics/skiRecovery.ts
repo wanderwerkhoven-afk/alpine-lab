@@ -1,6 +1,6 @@
 import type {ActivityDuration,LiftInterval} from './activity.ts';
 import type {ImuPoint} from './imuTurns.ts';
-import {RUN_LIMITS,type RunAnalysis,type SkiRun} from './runs.ts';
+import {RUN_LIMITS,runSegments,type RunAnalysis,type SkiRun} from './runs.ts';
 import type {Position} from '../sensors/types.ts';
 import {haversine,segmentDistance} from '../physics/metrics.ts';
 
@@ -65,7 +65,7 @@ export function recoverSkiRuns(result:RunAnalysis,a:ActivityDuration,fixes:reado
   if(c.end-c.start<RUN_LIMITS.minDurationMs||
    result.runs.some(r=>overlaps(c,{start:r.startMs,end:r.endMs})))continue;
   // A missed descent must be independently anchored by the lift classification.
-  if(!a.liftIntervals.some(l=>(l.end<=c.start&&c.start-l.end<=60000)||(l.start>=c.end&&l.start-c.end<=60000)))continue;
+  if(!a.liftIntervals.some(l=>(l.end<=c.start&&c.start-l.end<=180000)||(l.start>=c.end&&l.start-c.end<=180000)))continue;
   const points=observed(fixes,c.start,c.end);
   if(!points||!movingImu(imu,c.start,c.end))continue;
   let distanceM=0,fastDistance=0;
@@ -86,4 +86,32 @@ export function recoverSkiRuns(result:RunAnalysis,a:ActivityDuration,fixes:reado
  if(!recovered.length)return result;
  const runs=[...result.runs,...recovered].sort((a,b)=>a.startMs-b.startMs);
  return {...result,runs,count:runs.length};
+}
+
+
+// A manual pause can stop recording without ending the physical descent.
+// A new descent needs independent evidence of a lift or a relocation;
+// only join measured fragments when both sides support the same location.
+export const PAUSE_JOIN_LIMITS={endpointMs:15000,neighborMs:180000,maxDistanceM:40,maxHeightM:15,maxAccuracyM:20} as const;
+export function mergePausedRuns(result:RunAnalysis,a:ActivityDuration,fixes:readonly RecoveryFix[],pauses:readonly (LiftInterval&{open?:boolean})[]):RunAnalysis{
+ const runs:SkiRun[]=[];
+ const reliable=fixes.filter(f=>f.position.quality==='accepted'&&f.position.accuracyM<=PAUSE_JOIN_LIMITS.maxAccuracyM).map(f=>f.position);
+ for(const current of result.runs){
+  const prev=runs.at(-1);
+  const pause=prev&&pauses.find(p=>!p.open&&prev.endMs<=p.start&&p.end<=current.startMs&&
+   p.start-prev.endMs<=PAUSE_JOIN_LIMITS.neighborMs&&current.startMs-p.end<=PAUSE_JOIN_LIMITS.neighborMs);
+  if(!prev||!pause||pauses.filter(p=>overlaps(p,{start:prev.endMs,end:current.startMs})).length!==1||
+    a.liftIntervals.some(l=>overlaps(l,{start:prev.endMs,end:current.startMs}))){runs.push(current);continue;}
+  const before=reliable.filter(p=>p.elapsedMs>=pause.start-PAUSE_JOIN_LIMITS.endpointMs&&p.elapsedMs<=pause.start).slice(-5);
+  const after=reliable.filter(p=>p.elapsedMs>=pause.end&&p.elapsedMs<=pause.end+PAUSE_JOIN_LIMITS.endpointMs).slice(0,5);
+  if(before.length<3||after.length<3){runs.push(current);continue;}
+  const center=(ps:Position[])=>({latitude:median(ps.map(p=>p.latitude)),longitude:median(ps.map(p=>p.longitude)),altitude:median(ps.map(p=>p.altitudeM!))});
+  const b=center(before),e=center(after);
+  if(haversine(b,e)>PAUSE_JOIN_LIMITS.maxDistanceM||Math.abs(e.altitude-b.altitude)>PAUSE_JOIN_LIMITS.maxHeightM){runs.push(current);continue;}
+  // Store measured fragments separately; do not measure through the pause.
+  runs[runs.length-1]={startMs:prev.startMs,endMs:current.endMs,
+   distanceM:prev.distanceM+current.distanceM,dropM:prev.dropM+current.dropM,endReason:current.endReason,
+   segments:[...runSegments(prev),...runSegments(current)].map(s=>({startMs:s.startMs,endMs:s.endMs}))};
+ }
+ return runs.length===result.runs.length?result:{...result,runs,count:runs.length};
 }

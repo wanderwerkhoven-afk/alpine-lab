@@ -1,5 +1,5 @@
 import type {Motion,Position} from '../sensors/types.ts';
-import type {SkiRun} from './runs.ts';
+import {runContains,runSegments,type SkiRun} from './runs.ts';
 import type {PlotPoint} from './session.ts';
 import {motionComponents} from '../physics/pocket.ts';
 
@@ -57,7 +57,7 @@ export function headingSign(points:readonly ImuPoint[],fixes:readonly (Position|
  for(const p of fixes){
   if(p&&prev&&p.quality==='accepted'&&prev.quality==='accepted'&&p.accuracyM<=10&&prev.accuracyM<=10&&finite(p.headingDeg)&&finite(prev.headingDeg)&&finite(p.speedMps)&&finite(prev.speedMps)&&p.speedMps>5&&prev.speedMps>5){
    const dt=p.elapsedMs-prev.elapsedMs,delta=((p.headingDeg-prev.headingDeg+540)%360)-180;
-   if(dt>=700&&dt<=1500&&Math.abs(delta)>=10&&Math.abs(delta)<=120&&runs.some(r=>prev!.elapsedMs>=r.startMs&&p.elapsedMs<=r.endMs))qualified.push({t:p.elapsedMs,delta,dt});
+   if(dt>=700&&dt<=1500&&Math.abs(delta)>=10&&Math.abs(delta)<=120&&runs.some(r=>runContains(r,prev!.elapsedMs,p.elapsedMs)))qualified.push({t:p.elapsedMs,delta,dt});
   }prev=p;
  }
  for(const shift of [-1500,-1000,-500,0,500,1000]){
@@ -89,7 +89,7 @@ export function detectImuTurns(points:readonly ImuPoint[],speed:readonly PlotPoi
  const result:ImuTurnAnalysis={turns:[],eligibleMs:0,observedMs:0,signSource:sign.source,signCorrelation:sign.correlation,signSamples:sign.count,rejected:0,available:false,provisionalMs:0,sequenceWarnings:0,signals:{yaw:[],g:[]}};
  type EventPoint={p:ImuPoint;yaw:number;v:number|null;dt:number;gSmooth:number;horizontalSmooth:number};
  let cursor=0;
- for(const [runIndex,run] of runs.entries()){
+ for(const {runIndex,run} of runs.flatMap((r,runIndex)=>runSegments(r).map(run=>({runIndex,run})))){
   let prev:ImuPoint|null=null,filtered:number|null=null,gSmooth:number|null=null,hSmooth:number|null=null,active:EventPoint[]=[],direction=0,lastStrong=0;
   const finish=()=>{
    if(!active.length)return;
@@ -113,7 +113,7 @@ export function detectImuTurns(points:readonly ImuPoint[],speed:readonly PlotPoi
    const demand=matchedMs>0&&r!==null?r*(matchedAngle/(matchedMs/1000))**2:Infinity;
    const provisional=part.some(x=>x.p.provisional);
    const lastTurn=result.turns.at(-1),turnDirection=direction*sign.sign>0?'right':'left';
-   const sequenceWarning=!!lastTurn&&lastTurn.runIndex===runIndex&&lastTurn.direction===turnDirection;
+   const sequenceWarning=!!lastTurn&&lastTurn.runIndex===runIndex&&lastTurn.startMs>=run.startMs&&lastTurn.direction===turnDirection;
    if(sequenceWarning)result.sequenceWarnings!++;
    const radius=!provisional&&coverage>=IMU_TURN_LIMITS.minSpeedCoverage&&r!==null&&med!==null&&r>=1&&r<=300&&r/med>=.5&&r/med<=2&&demand<=Math.max(3,meanHorizontal*2.5)?r:null;
    // Estimate full-interval distance from the mean valid speed when coverage is sufficient.

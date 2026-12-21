@@ -17,7 +17,7 @@ import {type Analysis,type PlotPoint,type RoutePoint} from '../analytics/session
 import {getSessionAnalysis,getPauseDisplay,renamePause,removePauseFromOverview} from '../storage/db.ts';
 import {pauseName,MAX_PAUSE_NAME_LENGTH} from '../storage/pauseNames.ts';
 import {runSpeedDetails} from '../analytics/runDetails.ts';
-import type {SkiRun} from '../analytics/runs.ts';
+import {runDurationMs,type SkiRun} from '../analytics/runs.ts';
 import {compactTrend} from '../visualization/kpiTrends.ts';
 const f=(n:number|null,d=1)=>n===null?'—':n.toLocaleString('nl-NL',{maximumFractionDigits:d,minimumFractionDigits:d});
 const duration=(ms:number)=>{let s=Math.floor(ms/1000);return Math.floor(s/3600)+'u '+Math.floor(s/60)%60+'m '+s%60+'s'};
@@ -201,14 +201,14 @@ function RunDetail({a,session,index,onScopeChange}:{a:Analysis;session:Session;i
  const r=a.runAnalysis.runs[index];
  if(!r)return null;
  const speed=runSpeedDetails(r,a.speed),clock=(t:number)=>new Date(session.startedAt+t).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'});
- const coverage=Math.min(100,Math.round(speed.observedMs/Math.max(1,r.endMs-r.startMs)*100));
+ const coverage=Math.min(100,Math.round(speed.observedMs/Math.max(1,runDurationMs(r))*100));
  return <section ref={detailRef} className="panel run-detail" aria-label={'Details afdaling '+(index+1)}>
   <div className="section-title run-scope-heading"><h2>Afdalingsdetails</h2><RunScope runs={a.runAnalysis.runs} selected={index} onChange={onScopeChange}/></div>
-  <p>{clock(r.startMs)} – {clock(r.endMs)} · {duration(r.endMs-r.startMs)} totale duur</p>
+  <p>{clock(r.startMs)} – {clock(r.endMs)} · {duration(runDurationMs(r))} geanalyseerde duur{r.segments?' · pauzes uitgesloten':''}</p>
   <div className="metrics"><Tile name="Afstand · GPS" value={f(r.distanceM/1000,2)} unit="km"/><Tile name="Hoogteverlies" value={f(r.dropM,0)} unit="m"/><Tile name="Topsnelheid · 1 s" value={f(speed.top)} unit="km/h"/><Tile name="Gem. gemeten snelheid" value={f(speed.average)} unit="km/h"/></div>
-  <Plot points={speed.values} unit="km/h" label={'Snelheidsprofiel afdaling '+(index+1)} smooth/>
+  <Plot points={speed.values} unit="km/h" label={'Snelheidsprofiel afdaling '+(index+1)} smooth={!r.segments}/>
   {a.imuTurns.available&&<p className="hint">IMU-bochtschattingen: {a.imuTurns.turns.filter(t=>t.runIndex===index&&t.direction==='left').length} links · {a.imuTurns.turns.filter(t=>t.runIndex===index&&t.direction==='right').length} rechts.</p>}
-  <p className="hint">Snelheidsdekking: {coverage}% van de totale duur. Gemiddelde over geldige meetintervallen, inclusief gemeten stilstand; geen aanvulling over meetgaten. {r.endReason==='ascent'?'Gevolgd door liftachtige stijging.':r.endReason==='preview'?'Voorlopige afdaling tot deze pauze; kan veranderen na hervatten.':r.endReason==='recovered'?'Afdaling herkend op basis van GPS-hoogte, beweging en liftcontext.':'Laatste afdaling vóór het stoppen.'}</p>
+  <p className="hint">Snelheidsdekking: {coverage}% van de geanalyseerde duur. Gemiddelde over geldige meetintervallen, inclusief gemeten stilstand; geen aanvulling over meetgaten. {r.endReason==='ascent'?'Gevolgd door liftachtige stijging.':r.endReason==='preview'?'Voorlopige afdaling tot deze pauze; kan veranderen na hervatten.':r.endReason==='recovered'?'Afdaling herkend op basis van GPS-hoogte, beweging en liftcontext.':'Laatste afdaling vóór het stoppen.'}</p>
  </section>;
 }
 function SummaryTiles({a,compact=false,selected,onSelect}:{a:Analysis;compact?:boolean;selected:number|null;onSelect:(i:number)=>void}){
@@ -231,7 +231,7 @@ export function LatestSessionSummary({session}:{session:Session}){
 function RunsAnalysis({a,session,index,onSelect,onScopeChange}:{a:Analysis;session:Session;index:number|null;onSelect:(i:number)=>void;onScopeChange:(i:number|null)=>void}){
  const analysis=a.runAnalysis;
  return <><section className="panel"><div className="section-title"><h2>Afdalingen · schatting</h2><span className="muted">{f(analysis.count,0)} gedetecteerd</span></div>
- {analysis.count===null?<p>Onvoldoende betrouwbare hoogte- en GPS-metingen om afdalingen te herkennen.</p>:analysis.runs.length===0?<p>Geen afdalingen die aan de detectiecriteria voldoen.</p>:<><RunHistogram runs={analysis.runs} selected={index} onSelect={onSelect}/><ol className="run-list">{analysis.runs.map((r,i)=><li key={r.startMs}><button className={'run-list-button'+(index===i?' chosen':'')} onClick={()=>onSelect(i)} aria-pressed={index===i}><strong>Afdaling {i+1}{r.endReason==='preview'?' · voorlopig':''}</strong><span>{f(r.distanceM/1000,2)} km · {f(r.dropM,0)} m omlaag · {duration(r.endMs-r.startMs)}</span></button></li>)}</ol></>}
+ {analysis.count===null?<p>Onvoldoende betrouwbare hoogte- en GPS-metingen om afdalingen te herkennen.</p>:analysis.runs.length===0?<p>Geen afdalingen die aan de detectiecriteria voldoen.</p>:<><RunHistogram runs={analysis.runs} selected={index} onSelect={onSelect}/><ol className="run-list">{analysis.runs.map((r,i)=><li key={r.startMs}><button className={'run-list-button'+(index===i?' chosen':'')} onClick={()=>onSelect(i)} aria-pressed={index===i}><strong>Afdaling {i+1}{r.endReason==='preview'?' · voorlopig':''}</strong><span>{f(r.distanceM/1000,2)} km · {f(r.dropM,0)} m omlaag · {duration(runDurationMs(r))}</span></button></li>)}</ol></>}
  {analysis.incomplete&&<p className="hint">Meetonderbrekingen kunnen afdalingen hebben gemist. Een korte GPS-onderbreking of handmatige pauze bij het dal kan alleen worden overbrugd als de volgende metingen bij dezelfde hoogte aansluiten en er een liftachtige stijging volgt. Er wordt geen afstand bij verzonnen.</p>}
  <p className="hint">Een afdaling is een netto daling van minstens 40 m, 150 m gemeten afstand, 30 s duur en 100 m bij minstens 3 m/s, afgesloten door een aanhoudende stijging of het beëindigen van de opname. Korte stops splitsen de afdaling niet.</p></section>{index!==null&&<RunDetail a={a} session={session} index={index} onScopeChange={onScopeChange}/>}</>;
 }

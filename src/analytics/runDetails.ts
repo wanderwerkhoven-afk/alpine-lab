@@ -1,9 +1,9 @@
-import type {SkiRun} from './runs.ts';
+import {runSegments,type SkiRun} from './runs.ts';
 import type {PlotPoint} from './session.ts';
 
 /** Use only measured/qualified speed points, never a visual reconstruction. */
 export function runSpeedDetails(run:SkiRun,points:readonly PlotPoint[]){
- const values=points.filter(p=>p.t>=run.startMs&&p.t<=run.endMs);
+ const values=runSegments(run).flatMap((s,segmentIndex)=>points.filter(p=>p.t>=s.startMs&&p.t<=s.endMs).map((p,i)=>i===0&&segmentIndex>0?{...p,breakBefore:true}:p));
  let observedMs=0,integral=0,top:number|null=null,window:PlotPoint[]=[];
  const fixTime=(p:PlotPoint)=>p.fixTimestampMs??p.t;
  for(let i=0;i<values.length;i++){

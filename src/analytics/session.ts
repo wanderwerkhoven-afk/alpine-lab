@@ -1,6 +1,6 @@
 import {DYNAMIC_MARKER,readReference,type RestReference} from '../physics/dynamicCalibration.ts';
 import {activityDuration,activityFix,type ActivityDuration,type ActivityFix} from './activity.ts';
-import {recoverSkiActivity,recoverSkiRuns,type RecoveryFix} from './skiRecovery.ts';
+import {recoverSkiActivity,recoverSkiRuns,mergePausedRuns,type RecoveryFix} from './skiRecovery.ts';
 import {RunDetector,type RunAnalysis} from './runs.ts';
 import {VelocityEngine,type SpeedSource} from '../physics/velocity.ts';
 import {detectGpsTurns} from './turns.ts';
@@ -153,7 +153,7 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
  const lastImu=binner.flush();if(lastImu)imuPoints.push(lastImu);
  imuPoints.sort((a,b)=>a.t-b.t);
  a.activity=recoverSkiActivity(activityDuration(activityFixes,a.elapsedMs,a.runAnalysis.runs),recoveryFixes,imuPoints);
- a.runAnalysis=recoverSkiRuns(a.runAnalysis,a.activity,recoveryFixes,imuPoints);
+ a.runAnalysis=mergePausedRuns(recoverSkiRuns(a.runAnalysis,a.activity,recoveryFixes,imuPoints),a.activity,recoveryFixes,a.pauseIntervals);
  for(const kind of ['lift','ski'] as const){
   const intervals=kind==='lift'?a.activity.liftIntervals:a.activity.skiIntervals;
   let index=0;
