@@ -248,7 +248,7 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
  for(let i=1,j=0;i<a.route.length;i++){
   const start=routeTimes[i-1],end=routeTimes[i],p=a.route[i];
   while(j<barriers.length&&barriers[j]<=start)j++;
-  if(p.breakBefore&&end>start&&end-start<=180000&&(j===barriers.length||barriers[j]>end))
+  if(!p.cableTransit&&p.breakBefore&&end>start&&end-start<=180000&&(j===barriers.length||barriers[j]>end))
    p.mapLiftGapFromMs=start;
  }
  // Carry the map color through brief joins between classified ski edges.
