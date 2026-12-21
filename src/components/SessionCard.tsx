@@ -66,8 +66,8 @@ export function SessionCard({session,busy,current,recording,onOpen,onExport,onRe
    </form>}
    <div className="actions">
     {draft===null&&<button disabled={busy||current} onClick={()=>setDraft(session.name??'')}>Naam wijzigen</button>}
-    <button disabled={busy||current} onClick={()=>onExport('csv')}>CSV</button>
-    <button disabled={busy||current} onClick={()=>onExport('json')}>JSON</button>
+    <button disabled={busy||recording} onClick={()=>onExport('csv')}>CSV</button>
+    <button disabled={busy||recording} onClick={()=>onExport('json')}>JSON</button>
     <button className="danger" disabled={busy||current} onClick={onRemove}>Verwijder</button>
    </div>
   </details>

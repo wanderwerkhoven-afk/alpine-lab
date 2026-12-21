@@ -3,6 +3,10 @@ import {toCSV} from './export.ts';
 export const EXPORT_BATCH_SIZE=5000;
 export const EXPORT_PART_SIZE=20000;
 export const SMALL_EXPORT_LIMIT=20000;
+export function exportBaseName(session:Session){
+ const base='alpine-lab-'+session.startedAt;
+ return session.status==='paused'?base+'-tussenstand-'+(session.pauseElapsedMs===undefined?'pauze':Math.round(session.pauseElapsedMs)):base;
+}
 export type SampleBounds={first:number;last:number;count:number};
 export type BatchReader=(from:number,last:number,limit:number)=>Promise<{rows:Sample[];next:number}>;
 
