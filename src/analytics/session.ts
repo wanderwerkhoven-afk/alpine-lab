@@ -1,6 +1,6 @@
 import {extractActivityWindows,predictActivityWindows,type ActivityModelAnalysis} from './activityModel.ts';
 import {DYNAMIC_MARKER,readReference,type RestReference} from '../physics/dynamicCalibration.ts';
-import {activityDuration,activityFix,type ActivityDuration,type ActivityFix} from './activity.ts';
+import {activityDuration,activityFix,type ActivityDuration,type ActivityFix,type LiftInterval} from './activity.ts';
 import {recoverSkiActivity,recoverSkiRuns,mergePausedRuns,type RecoveryFix} from './skiRecovery.ts';
 import {detectValleyCables,applyValleyCables,type CableFix} from './cableTransit.ts';
 import {RunDetector,type RunAnalysis} from './runs.ts';
