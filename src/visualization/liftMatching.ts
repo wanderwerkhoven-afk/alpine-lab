@@ -2,9 +2,10 @@ import type {RoutePoint} from '../analytics/session.ts';
 import {activityPaths,smoothLiftPath,type routeColors} from './routeActivity.ts';
 
 export type Coordinate=Pick<RoutePoint,'lat'|'lon'>;
-export type LiftWay={id:number;points:Coordinate[]};
+export type LiftWay={id:number;points:Coordinate[];kind?:string};
 type Projection={distance:number;along:number;point:Coordinate};
-type DisplayPath={kind:keyof typeof routeColors;points:readonly Coordinate[];matched?:boolean;estimated?:boolean};
+export type EstimatedLiftPoint=Coordinate&{elapsedMs:number;estimated:true};
+type DisplayPath={kind:keyof typeof routeColors;points:readonly Coordinate[];matched?:boolean;estimated?:boolean;inferredMs?:number;interpolated?:EstimatedLiftPoint[]};
 const METERS=111195, CORRIDOR=120, ANCHOR_RADIUS=65;
 const valid=(p:Coordinate)=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
 
@@ -36,7 +37,7 @@ function geometry(way:LiftWay){
  }
  return {project,slice,length:lengths.at(-1)!,terminal:(end:boolean):Projection=>({distance:0,along:end?lengths.at(-1)!:0,point:end?coords.at(-1)!:coords[0]})};
 }
-type Match={start:number;end:number;way:number;path:Coordinate[];error:number;span:number};
+type Match={start:number;end:number;way:number;path:Coordinate[];error:number;span:number;inferredMs?:number;interpolated?:EstimatedLiftPoint[]};
 
 function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
  const candidateGeometry=geometry(way);if(!candidateGeometry)return [];const g=candidateGeometry;
@@ -100,12 +101,70 @@ function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
  return matches;
 }
 
+// Linear time interpolation over the *polyline length*, including its
+// vertices. These are explicit estimated map points, never sensor samples.
+export function interpolateLiftPath(path:readonly Coordinate[],start:number,end:number):EstimatedLiftPoint[]{
+ const length=[0],dist=(a:Coordinate,b:Coordinate)=>Math.hypot((a.lat-b.lat)*METERS,(a.lon-b.lon)*METERS*Math.cos(a.lat*Math.PI/180));
+ for(let i=1;i<path.length;i++)length.push(length[i-1]+dist(path[i-1],path[i]));
+ const total=length.at(-1)??0;if(!total||end<=start)return [];
+ const steps=Math.max(1,Math.ceil((end-start)/5000));
+ const progress=[...new Set([...length,...Array.from({length:steps+1},(_,i)=>total*i/steps)])].sort((a,b)=>a-b);
+ let j=1;return progress.map(d=>{
+  while(j<path.length-1&&length[j]<d)j++;
+  const a=path[j-1],b=path[j],span=length[j]-length[j-1],f=span?(d-length[j-1])/span:0;
+  return {lat:a.lat+(b.lat-a.lat)*f,lon:a.lon+(b.lon-a.lon)*f,elapsedMs:start+(end-start)*d/total,estimated:true};
+ });
+}
+function backgroundMatches(points:readonly RoutePoint[],way:LiftWay):Match[]{
+ const g=geometry(way);if(!g)return [];
+ const results:Match[]=[];
+ const closeTo=(p:Projection,terminal:Projection)=>p.distance<=45&&Math.abs(p.along-terminal.along)<=50;
+ for(let i=1;i<points.length;i++){
+  const before=points[i-1],after=points[i],start=before.elapsedMs,end=after.elapsedMs;
+  if(start===undefined||end===undefined||after.backgroundLiftFromMs!==start||!after.breakBefore||
+     end-start<20000||end-start>1200000||after.activity==='ski'||
+     !Number.isFinite(before.gpsAccuracyM)||before.gpsAccuracyM!>30||
+     !Number.isFinite(after.gpsAccuracyM)||after.gpsAccuracyM!>30)continue;
+  const a=g.project(before),b=g.project(after);if(!a||!b||a.distance>45||b.distance>45)continue;
+  const net=b.along-a.along,sign=Math.sign(net),span=Math.abs(net);
+  const fromTerminal=g.terminal(net<0),toTerminal=g.terminal(net>0);
+  const starts=closeTo(a,fromTerminal),ends=closeTo(b,toTerminal);
+  // A measured moving lift block before or after the background gap
+  // supports partial trips and phone use multiple times during one ride.
+  const anchor=(back:boolean)=>{
+   const edge=back?i-1:i+1;let count=0,progress=0;
+   for(let j=edge;j>=1&&j<points.length;j+=back?-1:1){
+    const p=points[j],q=points[j-1];if(p.activity!=='lift'||p.breakBefore||p.elapsedMs===undefined||Math.abs(p.elapsedMs-(back?start:end))>60000)break;
+    const x=g.project(q),y=g.project(p);if(!x||!y||x.distance>50||y.distance>50)break;
+    const delta=sign*(y.along-x.along);if(delta< -15)break;
+    count++;progress+=Math.max(0,delta);
+   }
+   return count>=3&&progress>=15;
+  };
+  const entry=anchor(true),exit=anchor(false);
+  if(!(starts||entry)||!(ends||exit))continue;
+  if(!entry&&!exit){
+   // Without any measured lift edge, only opposite terminal anchors on
+   // passenger lifts with plausible timing can support an estimated ride.
+   // A clearly descending trip is ambiguous with a ski descent.
+   const drop=(after.gpsAltitudeM??NaN)-(before.gpsAltitudeM??NaN);
+   const passenger=['gondola','cable_car','mixed_lift','chair_lift'].includes(way.kind??'');
+   if(!starts||!ends||!passenger||!Number.isFinite(drop)||drop< -35||((way.kind==='chair_lift'||way.kind==='mixed_lift')&&drop<35))continue;
+  }
+  const from=starts?fromTerminal:a,to=ends?toTerminal:b,meters=Math.abs(to.along-from.along),seconds=(end-start)/1000;
+  if(span<80||meters/seconds>15||seconds>Math.min(1200,meters/.8+180))continue;
+  const path=g.slice(from,to);
+  results.push({start:i-1,end:i,way:way.id,path,error:(a.distance+b.distance)/2,span:meters,inferredMs:end-start,interpolated:interpolateLiftPath(path,start,end)});
+ }
+ return results;
+}
+
 /** Map-only reconstruction. Never changes input points, time or classification
  * used by analytics. Unmatched/ambiguous segments retain their original display. */
 export function liftDisplayPaths(points:readonly RoutePoint[],ways:readonly LiftWay[]):DisplayPath[]{
- const candidates=ways.flatMap(way=>matchesForWay(points,way));
+ const candidates=ways.flatMap(way=>[...matchesForWay(points,way),...backgroundMatches(points,way)]);
  const overlap=(a:Match,b:Match)=>Math.max(0,Math.min(a.end,b.end)-Math.max(a.start,b.start));
- const ambiguous=(a:Match)=>candidates.some(b=>a.way!==b.way&&overlap(a,b)>=.65*(a.end-a.start)&&overlap(a,b)>=.65*(b.end-b.start)&&Math.abs(a.error-b.error)<7);
+ const ambiguous=(a:Match)=>candidates.some(b=>a.way!==b.way&&overlap(a,b)>=.65*(a.end-a.start)&&overlap(a,b)>=.65*(b.end-b.start)&&(a.inferredMs||b.inferredMs?Math.abs(a.error-b.error)<20:Math.abs(a.error-b.error)<7));
  const selected:Match[]=[];
  for(const a of candidates.sort((a,b)=>b.span-a.span||a.error-b.error)){
   if(ambiguous(a)||selected.some(b=>overlap(a,b)>0))continue;
@@ -135,6 +194,6 @@ export function liftDisplayPaths(points:readonly RoutePoint[],ways:readonly Lift
   }
   flush();
  }
- for(const m of selected)result.push({kind:'lift',points:m.path,matched:true});
+ for(const m of selected)result.push({kind:'lift',points:m.interpolated??m.path,matched:true,...(m.inferredMs?{inferredMs:m.inferredMs,interpolated:m.interpolated}: {})});
  return result;
 }

@@ -154,7 +154,22 @@ export function collapseStationaryRoute(rawPoints:readonly RoutePoint[],interval
   cursor=last+1;
  }
  while(cursor<points.length)display.push(points[cursor++]);
- return {points:collapseUncertainLoops(display),markers:markers.sort((a,b)=>a.start-b.start)};
+ // Background reconstruction needs the original observed positions on both
+ // sides of the break, even if a station or stop cluster absorbed them.
+ const simplified=collapseUncertainLoops(display);
+ const anchors=new Map<number,RoutePoint>();
+ for(let i=1;i<rawPoints.length;i++){
+  const p=rawPoints[i],prev=rawPoints[i-1];
+  if(p.backgroundLiftFromMs!==undefined&&p.backgroundLiftFromMs===prev.elapsedMs&&p.elapsedMs!==undefined){
+   anchors.set(p.backgroundLiftFromMs,prev);anchors.set(p.elapsedMs,p);
+  }
+ }
+ if(anchors.size){
+  const keep=simplified.filter(p=>p.elapsedMs===undefined||!anchors.has(p.elapsedMs));
+  keep.push(...anchors.values());keep.sort((a,b)=>(a.elapsedMs??0)-(b.elapsedMs??0));
+  return {points:keep,markers:markers.sort((a,b)=>a.start-b.start)};
+ }
+ return {points:simplified,markers:markers.sort((a,b)=>a.start-b.start)};
 }
 export function stopDuration(ms:number){
  const s=Math.floor(Math.max(0,ms)/1000),h=Math.floor(s/3600),m=Math.floor(s/60)%60;

@@ -11,7 +11,7 @@ import type {Sample,Motion,Position,Session} from '../sensors/types.ts';
 import {segmentDistance,finite,haversine} from '../physics/metrics.ts';
 import {gpsQuality,lowPass} from '../physics/pocket.ts';
 export type PlotPoint={t:number;y:number;breakBefore?:boolean;fixTimestampMs?:number};
-export type RoutePoint={lat:number;lon:number;elapsedMs?:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;cableTransit?:boolean;mapLiftContinuation?:boolean;stationary?:boolean;stationConnector?:boolean;gpsAccuracyM?:number;reportedSpeedMps?:number|null;strongMotion?:boolean;activity?:'lift'|'ski'};
+export type RoutePoint={lat:number;lon:number;elapsedMs?:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;cableTransit?:boolean;mapLiftContinuation?:boolean;backgroundLiftFromMs?:number;gpsAltitudeM?:number;stationary?:boolean;stationConnector?:boolean;gpsAccuracyM?:number;reportedSpeedMps?:number|null;strongMotion?:boolean;activity?:'lift'|'ski'};
 export type Analysis={activityModel?:ActivityModelAnalysis;activity:ActivityDuration;restReferences:RestReference[];count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;pauseIntervals:{start:number;end:number;open?:boolean}[];speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];filteredLoad:PlotPoint[];pauseReasons:{t:number;reason:string}[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>;imuTurns:ImuTurnAnalysis};
 export type AnalysisSample=Sample|(Pick<Motion,"kind"|"elapsedMs"|"gLoad"|"phase">)|{kind:"imu-bin";elapsedMs:number;imu:ImuPoint};
 const MAX_TERMINAL_PAUSE_MS=10*60*1000;
@@ -146,6 +146,7 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
   routeTimes.push(t);
   a.route.push({lat:sample.latitude,lon:sample.longitude,elapsedMs:t,breakBefore:!connected,
    gpsAccuracyM:sample.accuracyM,reportedSpeedMps:sample.speedMps,
+   ...(altitude!==null&&accuracy!==null&&accuracy>=0&&accuracy<=15?{gpsAltitudeM:altitude}:{}),
    ...(estimatedBefore?{estimatedBefore:true}:{}),
    ...(plausibleGap||shortPositionJump?{liftGapCandidate:true}:{})});previous=sample;
  }
@@ -220,6 +221,25 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
      bins.some((p,j)=>j>0&&p.t-bins[j-1].t>500))continue;
   const rms=(f:(p:ImuPoint)=>number)=>Math.sqrt(bins.reduce((n,p)=>n+f(p)**2,0)/bins.length);
   if(rms(p=>p.yaw)<=15&&rms(p=>p.horizontal)<=1.1)p.mapLiftContinuation=true;
+ }
+ // A paired page-hidden/page-visible event can explain a missing route
+ // when the user changes apps. Do not equate manual pauses, recovery or a
+ // general GPS outage with a background lift ride. OSM must independently
+ // verify both endpoints before drawing anything.
+ const backgrounds:LiftInterval[]=[];let hidden:number|null=null;
+ for(const e of runEvents){
+  if(!('label' in e))continue;
+  if(e.label==='page_hidden')hidden??=e.t;
+  else if(e.label==='page_visible'){if(hidden!==null&&e.t>hidden)backgrounds.push({start:hidden,end:e.t});hidden=null;}
+  else if(['pause','resume','start','stop','recording_recovered'].includes(e.label))hidden=null;
+ }
+ for(let i=1,j=0;i<a.route.length&&j<backgrounds.length;i++){
+  const start=routeTimes[i-1],end=routeTimes[i];
+  while(j<backgrounds.length&&backgrounds[j].end<start)j++;
+  const b=backgrounds[j];
+  if(b&&a.route[i].breakBefore&&end-start>=20000&&end-start<=1200000&&
+     start<=b.start+5000&&b.start-start<=20000&&end>=b.end&&end-b.end<=30000)
+   a.route[i].backgroundLiftFromMs=start;
  }
  // Carry the map color through brief joins between classified ski edges.
  // These joins contribute no additional ski time or measured distance.

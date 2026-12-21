@@ -23,10 +23,10 @@ export function parseLiftWays(payload:unknown):LiftWay[]{
  if(!body||body.remark||!Array.isArray(body.elements)||body.elements.length>MAX_WAYS)throw Error('Onvolledige liftgeometrie');
  const ways:LiftWay[]=[];
  for(const row of body.elements){
-  const e=row as {type?:string;id?:number;geometry?:{lat:number;lon:number}[]}|null;
+  const e=row as {type?:string;id?:number;geometry?:{lat:number;lon:number}[];tags?:{aerialway?:string}}|null;
   if(!e||e.type!=='way'||!Number.isFinite(e.id)||!Array.isArray(e.geometry)||e.geometry.length<2||e.geometry.length>5000)continue;
   if(!e.geometry.every(p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180))continue;
-  ways.push({id:e.id!,points:e.geometry.map(({lat,lon})=>({lat,lon}))});
+  ways.push({id:e.id!,points:e.geometry.map(({lat,lon})=>({lat,lon})),...(typeof e.tags?.aerialway==='string'?{kind:e.tags.aerialway}:{})});
  }
  return ways;
 }

@@ -17,6 +17,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
  const [expanded,setExpanded]=useState(false);
  const [view,setView]=useState<'grid'|'map'|'winter'>('grid');
  const [liftStatus,setLiftStatus]=useState<'idle'|'loading'|'matched'|'unmatched'|'failed'>('idle');
+ const [inferredLiftMs,setInferredLiftMs]=useState(0);
  const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
 
  const failed=view!=='grid'&&status==='failed';
@@ -36,7 +37,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
   const host=container.current;
   if(!host)return;
   let disposed=false;
-  setLiftStatus('idle');
+  setLiftStatus('idle');setInferredLiftMs(0);
   let map:RouteMap|undefined;
   let stopPopup:RoutePopup|undefined;
   const timer=window.setTimeout(()=>setStatus('failed'),15000);
@@ -56,7 +57,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
      const geometry:LineString={type:'LineString',coordinates:coords};
      return [{type:'Feature',geometry,properties:{color:routeColors[path.kind],estimated:!!path.estimated}}];
     })};
-    return {data,matched:paths.some(path=>path.matched)};
+    return {data,matched:paths.some(path=>path.matched),inferredMs:paths.reduce((sum,p)=>sum+(p.inferredMs??0),0)};
    };
    map=new M.Map({
     container:host,bounds,fitBoundsOptions:{padding:24,maxZoom:16},
@@ -105,13 +106,13 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    map.once('load',()=>{
     if(disposed||!map)return;
     map.setPaintProperty('basemap','raster-saturation',winterRef.current?-1:0);
-    if(!points.some(point=>point.activity==='lift'))return;
+    if(!points.some(point=>point.activity==='lift'||point.backgroundLiftFromMs!==undefined))return;
     setLiftStatus('loading');
     void loadOsmLifts(points).then(ways=>{
      if(disposed)return;
      const result=routes(ways);
      map?.getSource<GeoJSONSource>('route')?.setData(result.data);
-     setLiftStatus(result.matched?'matched':'unmatched');
+     setLiftStatus(result.matched?'matched':'unmatched');setInferredLiftMs(result.inferredMs);
     }).catch(()=>{if(!disposed)setLiftStatus('failed');});
    });
    observer.observe(host);
@@ -156,6 +157,6 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    {([['lift','Lift'],['ski','Skiën'],['unknown','Niet ingedeeld']] as const).map(([kind,label])=><span key={kind}><i style={{background:routeColors[kind]}}/>{label}</span>)}
    {markers.length>0&&<span><i className="route-stop-legend"/>{['Stilstand',...(markers.some(p=>p.kind==='pause')?['pauze']:[]),...(markers.some(p=>p.kind==='station')?['liftstation']:[])].join(' / ')}</span>}
   </div>}
-  {showMap&&status==='ready'&&liftStatus!=='idle'&&<p className="hint" role="status">{liftStatus==='matched'?'Liftlijnen uit OpenStreetMap · geschatte kaartweergave':liftStatus==='loading'?'Liftlijnen controleren…':liftStatus==='failed'?'Liftkaartgegevens niet beschikbaar · GPS-route getoond':'Geen zekere liftmatch · GPS-route getoond'}</p>}
+  {showMap&&status==='ready'&&liftStatus!=='idle'&&<p className="hint" role="status">{liftStatus==='matched'?(inferredLiftMs>0?'Liftlijnen uit OpenStreetMap · '+stopDuration(inferredLiftMs)+' achtergrondonderbreking geschat (geen sensormeting)':'Liftlijnen uit OpenStreetMap · geschatte kaartweergave'):liftStatus==='loading'?'Liftlijnen controleren…':liftStatus==='failed'?'Liftkaartgegevens niet beschikbaar · GPS-route getoond':'Geen zekere liftmatch · GPS-route getoond'}</p>}
  </>;
 }
