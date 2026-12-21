@@ -5,7 +5,7 @@ export type Coordinate=Pick<RoutePoint,'lat'|'lon'>;
 export type LiftWay={id:number;points:Coordinate[];kind?:string};
 type Projection={distance:number;along:number;point:Coordinate};
 export type EstimatedLiftPoint=Coordinate&{elapsedMs:number;estimated:true};
-type DisplayPath={kind:keyof typeof routeColors;points:readonly Coordinate[];matched?:boolean;estimated?:boolean;inferredMs?:number;interpolated?:EstimatedLiftPoint[]};
+type DisplayPath={kind:keyof typeof routeColors;points:readonly Coordinate[];matched?:boolean;estimated?:boolean;inferredMs?:number;interpolated?:EstimatedLiftPoint[];rideStart?:number;rideEnd?:number};
 const METERS=111195, CORRIDOR=120, ANCHOR_RADIUS=65;
 const valid=(p:Coordinate)=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
 
@@ -54,19 +54,28 @@ function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
    const prev=anchors[k-1],next=anchors[k];
    if(next!==undefined){
     const t0=points[prev].elapsedMs,t1=points[next].elapsedMs;
-    if(next-prev<=180&&(t0===undefined||t1===undefined||t1-t0<=150000))continue;
+    if(next-prev<=600&&(t0===undefined||t1===undefined||t1-t0<=180000))continue;
    }
    const first=anchors[group]-1,last=prev,n=last-first+1;
    if(k-group>=3){
     const a=projected[first]!,b=projected[last]!,net=b.along-a.along,span=Math.abs(net);
-    let backwards=0,close=0,error=0,largestReverse=0,observed=0;let previous:Projection|null=null;
+    let backwards=0,close=0,error=0,largestReverse=0,observed=0,highWater=0,maxRetreat=0;let previous:Projection|null=null;
     for(let i=first;i<=last;i++){
      const p=projected[i];if(!p)continue;observed++;error+=p.distance;if(p.distance<=50)close++;
      if(previous){const reverse=Math.max(0,(previous.along-p.along)*Math.sign(net));backwards+=reverse;largestReverse=Math.max(largestReverse,reverse);}
+     const progress=(p.along-a.along)*Math.sign(net);highWater=Math.max(highWater,progress);maxRetreat=Math.max(maxRetreat,highWater-progress);
      previous=p;
     }
     error/=observed;
-    if(span>=80&&observed/n>=.85&&close/n>=.7&&error<=50&&backwards<=Math.max(45,span*.3)&&largestReverse<=75){
+    const reliableRide=points.slice(first,last+1).filter(p=>Number.isFinite(p.gpsAccuracyM)&&p.gpsAccuracyM!<=30).length>=n*.7;
+    // GPS drift during a stopped gondola oscillates along the cable. A
+    // maximum sustained retreat is more meaningful than cumulative jitter.
+    const directionOk=backwards<=Math.max(45,span*.3)&&largestReverse<=75||
+      reliableRide&&k-group>=6&&span>=150&&maxRetreat<=Math.min(90,span*.35);
+    const recoveredGap=points.slice(first+1,last+1).reduce((sum,p,j)=>{
+      const prev=points[first+j];return sum+(p.mapLiftGapFromMs===prev.elapsedMs&&p.mapLiftGapFromMs!==undefined&&p.breakBefore?Math.max(0,p.elapsedMs!-prev.elapsedMs!):0);
+    },0);
+    if(span>=80&&observed/n>=.85&&close/n>=.7&&error<=50&&directionOk&&(!recoveredGap||reliableRide&&k-group>=6)){
      // Snap to endpoints only when the observed station fix supports the
      // actual OSM terminal and the direction agrees with the matched ride.
      let start=first,end=last,from=a,to=b;
@@ -76,7 +85,8 @@ function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
      else if(atTerminal(a,startTerminal))from=startTerminal;
      if(last+1<points.length&&points[last+1].mapLiftContinuation&&atTerminal(projected[last+1],endTerminal)&&Math.abs(b.along-endTerminal.along)<=650){end=last+1;to=endTerminal;}
      else if(atTerminal(b,endTerminal))to=endTerminal;
-     matches.push({start,end,way:way.id,path:g.slice(from,to),error,span:Math.abs(to.along-from.along)});
+     const path=g.slice(from,to);
+     matches.push({start,end,way:way.id,path,error,span:Math.abs(to.along-from.along),...(recoveredGap?{inferredMs:recoveredGap}:{})});
     }
    }
    group=k;
@@ -90,11 +100,14 @@ function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
   // if its position fixes were rejected. Only this specific evidence may
   // extend a map match over a longer positional gap; never general outages.
   const observedCableGap=p.cableTransit&&p.activity==='lift'&&previous?.activity==='lift'&&dt>0&&dt<=150000;
-  const boundary=i>0&&(p.activity==='ski'||(!observedCableGap&&((p.breakBefore&&!p.estimatedBefore&&!p.liftGapCandidate)||dt>20000))||dt<0);
+  const here=projected[i],before=projected[i-1];
+  const gpsGap=i>0&&p.mapLiftGapFromMs!==undefined&&p.mapLiftGapFromMs===previous?.elapsedMs&&p.breakBefore&&dt>0&&dt<=180000&&
+    here&&before&&here.distance<=45&&before.distance<=45&&Math.abs(here.along-before.along)<=Math.max(25,dt/1000*15);
+  const boundary=i>0&&(p.activity==='ski'||(!observedCableGap&&!gpsGap&&((p.breakBefore&&!p.estimatedBefore&&!p.liftGapCandidate)||dt>20000))||dt<0);
   // A few outlying fixes inside an already classified lift are not a
   // reason to split its geometry. A bounded gap still needs anchors on
   // both sides; a ski edge or hard break always remains a boundary.
-  const outlier=!projected[i]&&p.activity==='lift'&&previous?.activity==='lift'&&i+1<points.length&&points[i+1].activity==='lift'&&dt>0&&dt<=5000;
+  const outlier=!projected[i]&&previous?.activity==='lift'&&i+1<points.length&&points[i+1].activity==='lift'&&dt>0&&dt<=5000;
   if(boundary||(!projected[i]&&!outlier)){if(i>start)consider(start,i-1);start=projected[i]?i:i+1;}
  }
  if(start<points.length)consider(start,points.length-1);
@@ -194,6 +207,6 @@ export function liftDisplayPaths(points:readonly RoutePoint[],ways:readonly Lift
   }
   flush();
  }
- for(const m of selected)result.push({kind:'lift',points:m.interpolated??m.path,matched:true,...(m.inferredMs?{inferredMs:m.inferredMs,interpolated:m.interpolated}: {})});
+ for(const m of selected)result.push({kind:'lift',points:m.interpolated??m.path,matched:true,rideStart:points[m.start].elapsedMs,rideEnd:points[m.end].elapsedMs,...(m.inferredMs?{inferredMs:m.inferredMs,interpolated:m.interpolated}: {})});
  return result;
 }

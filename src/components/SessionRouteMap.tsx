@@ -6,7 +6,7 @@ import {loadOsmLifts} from '../visualization/osmLifts.ts';
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import type {GeoJSONSource,Map as RouteMap,Popup as RoutePopup} from 'maplibre-gl';
 import type {FeatureCollection,LineString,Point} from 'geojson';
-import {collapseStationaryRoute,stopDuration} from '../visualization/stationaryRoute.ts';
+import {collapseStationaryRoute,stopDuration,withoutInLiftStops} from '../visualization/stationaryRoute.ts';
 import type {LiftInterval} from '../analytics/activity.ts';
 import type {RoutePoint} from '../analytics/session.ts';
 
@@ -47,7 +47,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    const coordinates=points.map(({lat,lon}):[number,number]=>[lon,lat]);
    const bounds=new M.LngLatBounds(coordinates[0],coordinates[0]);
    for(const coordinate of coordinates)bounds.extend(coordinate);
-   const stops:FeatureCollection<Point,{duration:string;label:string}>={type:'FeatureCollection',features:markers.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:(p.kind==='station'?'≈ ':'')+stopDuration(p.durationMs??p.end-p.start),label:p.kind==='pause'?'Pauze':p.kind==='station'?'Liftstation':'Stilstand'}}))};
+   const stops=(shown:typeof markers):FeatureCollection<Point,{duration:string;label:string}>=>({type:'FeatureCollection',features:shown.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:(p.kind==='station'?'≈ ':'')+stopDuration(p.durationMs??p.end-p.start),label:p.kind==='pause'?'Pauze':p.kind==='station'?'Liftstation':'Stilstand'}}))});
    const routes=(ways:readonly LiftWay[])=>{
     const paths=liftDisplayPaths(points,ways);
     const data:FeatureCollection<LineString,{color:string;estimated:boolean}>={type:'FeatureCollection',features:paths.flatMap(path=>{
@@ -57,7 +57,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
      const geometry:LineString={type:'LineString',coordinates:coords};
      return [{type:'Feature',geometry,properties:{color:routeColors[path.kind],estimated:!!path.estimated}}];
     })};
-    return {data,matched:paths.some(path=>path.matched),inferredMs:paths.reduce((sum,p)=>sum+(p.inferredMs??0),0)};
+    return {data,stops:stops(withoutInLiftStops(markers,rawPoints,paths.filter(p=>p.matched))),matched:paths.some(path=>path.matched),inferredMs:paths.reduce((sum,p)=>sum+(p.inferredMs??0),0)};
    };
    map=new M.Map({
     container:host,bounds,fitBoundsOptions:{padding:24,maxZoom:16},
@@ -67,7 +67,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
      osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,
       attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
      route:{type:'geojson',data:routes([]).data,tolerance:.12},
-     stops:{type:'geojson',data:stops},
+     stops:{type:'geojson',data:stops(markers)},
     },layers:[
      {id:'basemap',type:'raster',source:'osm',paint:{'raster-saturation':winterRef.current?-1:0}},
      {id:'route-outline',type:'line',source:'route',filter:['==',['get','estimated'],false],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':8}},
@@ -112,6 +112,8 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
      if(disposed)return;
      const result=routes(ways);
      map?.getSource<GeoJSONSource>('route')?.setData(result.data);
+     map?.getSource<GeoJSONSource>('stops')?.setData(result.stops);
+     stopPopup?.remove();
      setLiftStatus(result.matched?'matched':'unmatched');setInferredLiftMs(result.inferredMs);
     }).catch(()=>{if(!disposed)setLiftStatus('failed');});
    });
@@ -128,7 +130,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    stopPopup?.remove();
    map?.remove();
   };
- },[showMap,points,markers]);
+ },[showMap,points,markers,rawPoints]);
  return <>
   <dialog ref={viewport} className="session-route-viewport" aria-label="GPS-route"
    role={expanded?'dialog':'region'} onClose={()=>setExpanded(false)}>
@@ -157,6 +159,6 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    {([['lift','Lift'],['ski','Skiën'],['unknown','Niet ingedeeld']] as const).map(([kind,label])=><span key={kind}><i style={{background:routeColors[kind]}}/>{label}</span>)}
    {markers.length>0&&<span><i className="route-stop-legend"/>{['Stilstand',...(markers.some(p=>p.kind==='pause')?['pauze']:[]),...(markers.some(p=>p.kind==='station')?['liftstation']:[])].join(' / ')}</span>}
   </div>}
-  {showMap&&status==='ready'&&liftStatus!=='idle'&&<p className="hint" role="status">{liftStatus==='matched'?(inferredLiftMs>0?'Liftlijnen uit OpenStreetMap · '+stopDuration(inferredLiftMs)+' achtergrondonderbreking geschat (geen sensormeting)':'Liftlijnen uit OpenStreetMap · geschatte kaartweergave'):liftStatus==='loading'?'Liftlijnen controleren…':liftStatus==='failed'?'Liftkaartgegevens niet beschikbaar · GPS-route getoond':'Geen zekere liftmatch · GPS-route getoond'}</p>}
+  {showMap&&status==='ready'&&liftStatus!=='idle'&&<p className="hint" role="status">{liftStatus==='matched'?(inferredLiftMs>0?'Liftlijnen uit OpenStreetMap · '+stopDuration(inferredLiftMs)+' GPS-onderbreking geschat (geen sensormeting)':'Liftlijnen uit OpenStreetMap · geschatte kaartweergave'):liftStatus==='loading'?'Liftlijnen controleren…':liftStatus==='failed'?'Liftkaartgegevens niet beschikbaar · GPS-route getoond':'Geen zekere liftmatch · GPS-route getoond'}</p>}
  </>;
 }

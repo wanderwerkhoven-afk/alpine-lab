@@ -11,7 +11,7 @@ import type {Sample,Motion,Position,Session} from '../sensors/types.ts';
 import {segmentDistance,finite,haversine} from '../physics/metrics.ts';
 import {gpsQuality,lowPass} from '../physics/pocket.ts';
 export type PlotPoint={t:number;y:number;breakBefore?:boolean;fixTimestampMs?:number};
-export type RoutePoint={lat:number;lon:number;elapsedMs?:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;cableTransit?:boolean;mapLiftContinuation?:boolean;backgroundLiftFromMs?:number;gpsAltitudeM?:number;stationary?:boolean;stationConnector?:boolean;gpsAccuracyM?:number;reportedSpeedMps?:number|null;strongMotion?:boolean;activity?:'lift'|'ski'};
+export type RoutePoint={lat:number;lon:number;elapsedMs?:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;cableTransit?:boolean;mapLiftContinuation?:boolean;backgroundLiftFromMs?:number;mapLiftGapFromMs?:number;gpsAltitudeM?:number;stationary?:boolean;stationConnector?:boolean;gpsAccuracyM?:number;reportedSpeedMps?:number|null;strongMotion?:boolean;activity?:'lift'|'ski'};
 export type Analysis={activityModel?:ActivityModelAnalysis;activity:ActivityDuration;restReferences:RestReference[];count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;pauseIntervals:{start:number;end:number;open?:boolean}[];speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];filteredLoad:PlotPoint[];pauseReasons:{t:number;reason:string}[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>;imuTurns:ImuTurnAnalysis};
 export type AnalysisSample=Sample|(Pick<Motion,"kind"|"elapsedMs"|"gLoad"|"phase">)|{kind:"imu-bin";elapsedMs:number;imu:ImuPoint};
 const MAX_TERMINAL_PAUSE_MS=10*60*1000;
@@ -240,6 +240,16 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
   if(b&&a.route[i].breakBefore&&end-start>=20000&&end-start<=1200000&&
      start<=b.start+5000&&b.start-start<=20000&&end>=b.end&&end-b.end<=30000)
    a.route[i].backgroundLiftFromMs=start;
+ }
+ // A GPS-only discontinuity is eligible for map reconstruction, but not
+ // a manual pause, app lifecycle interruption or session recovery.
+ // The matcher must still establish measured lift anchors on both sides.
+ const barriers=runEvents.filter(e=>'label' in e&&['pause','resume','start','stop','recording_recovered','page_hidden','page_visible'].includes(e.label)).map(e=>'label' in e?e.t:0);
+ for(let i=1,j=0;i<a.route.length;i++){
+  const start=routeTimes[i-1],end=routeTimes[i],p=a.route[i];
+  while(j<barriers.length&&barriers[j]<=start)j++;
+  if(p.breakBefore&&end>start&&end-start<=180000&&(j===barriers.length||barriers[j]>end))
+   p.mapLiftGapFromMs=start;
  }
  // Carry the map color through brief joins between classified ski edges.
  // These joins contribute no additional ski time or measured distance.

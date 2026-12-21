@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {liftDisplayPaths} from '../src/visualization/liftMatching.ts';
 import {liftRegion,parseLiftWays} from '../src/visualization/osmLifts.ts';
+import {withoutInLiftStops} from '../src/visualization/stationaryRoute.ts';
 import type {RoutePoint} from '../src/analytics/session.ts';
 const line={id:1,points:[{lat:47,lon:13},{lat:47.002,lon:13},{lat:47.004,lon:13}]};
 const sample=():RoutePoint[]=>Array.from({length:21},(_,i)=>({lat:47+i*.0002,lon:13+(i===10?.001:.00015),elapsedMs:i*1000,...(i>0&&(i<8||i>12)?{activity:'lift' as const}:{})}));
@@ -68,4 +69,40 @@ test('a brief position outlier does not interrupt an otherwise continuous classi
  const p=sample().map((x,i)=>({...x,activity:i?'lift' as const:undefined,lon:i===10?13.01:13.00015}));
  const matched=liftDisplayPaths(p,[line]).filter(x=>x.matched);
  assert.equal(matched.length,1);assert.deepEqual(matched[0].points,line.points);
+});
+
+test('a stopped lift with GPS oscillations and a bounded GPS-only outage follows one OSM line',()=>{
+ const way={id:9,points:[{lat:47,lon:13},{lat:47.012,lon:13}]};
+ const points:RoutePoint[]=Array.from({length:61},(_,i)=>({
+  lat:47+i*.0002,lon:13+.00018,gpsAccuracyM:8,elapsedMs:i*4000,
+  activity:i?'lift':undefined
+ }));
+ // Multiple false stationary clusters and back-and-forth GPS fixes
+ // during the ride. Direction still progresses along one cable.
+ for(let i=12;i<24;i++){
+  points[i].lat=47.0028+(i%2?.0003:-.0003);
+  points[i].activity=undefined;
+ }
+ points.splice(30,4);
+ points[30].breakBefore=true;points[30].mapLiftGapFromMs=points[29].elapsedMs;
+ const paths=liftDisplayPaths(points,[way]),matched=paths.filter(p=>p.matched);
+ assert.equal(matched.length,1);assert.deepEqual(matched[0].points,way.points);
+ assert.equal(matched[0].inferredMs,20000);
+ assert.equal(paths.some(p=>!p.matched&&p.points.length>1),false);
+ const marker={lat:47.0028,lon:13.00018,start:48000,end:92000};
+ const pause={...marker,kind:'pause' as const};
+ const station={...marker,kind:'station' as const};
+ const later={...marker,start:250000,end:260000};
+ assert.deepEqual(withoutInLiftStops([marker,pause,station,later],points,matched),[pause,station,later]);
+ // An explicit interruption must not be joined (no eligible gap metadata).
+ const blocked=points.map(p=>({...p,mapLiftGapFromMs:undefined}));
+ assert.ok(liftDisplayPaths(blocked,[way]).filter(p=>p.matched).length>=2);
+});
+test('a genuine stationary interval is not shown as a stop during an aligned lift, even without OSM',()=>{
+ const points:RoutePoint[]=Array.from({length:21},(_,i)=>({lat:47+(i<8?i:i<13?7:i-5)*.0001,lon:13,elapsedMs:i*3000,activity:i>0&&(i<8||i>12)?'lift':undefined}));
+ const marker={lat:47.0007,lon:13,start:21000,end:36000};
+ assert.equal(withoutInLiftStops([marker],points).length,0);
+ assert.equal(withoutInLiftStops([marker],points.map((p,i)=>i===10?{...p,activity:'ski'}:p)).length,1);
+ assert.equal(withoutInLiftStops([{...marker,kind:'pause'}],points).length,1);
+ assert.equal(withoutInLiftStops([marker],points.map((p,i)=>i===10?{...p,breakBefore:true}:p)).length,1);
 });

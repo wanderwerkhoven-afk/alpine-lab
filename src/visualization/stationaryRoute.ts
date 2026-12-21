@@ -160,17 +160,46 @@ export function collapseStationaryRoute(rawPoints:readonly RoutePoint[],interval
  const anchors=new Map<number,RoutePoint>();
  for(let i=1;i<rawPoints.length;i++){
   const p=rawPoints[i],prev=rawPoints[i-1];
-  if(p.backgroundLiftFromMs!==undefined&&p.backgroundLiftFromMs===prev.elapsedMs&&p.elapsedMs!==undefined){
-   anchors.set(p.backgroundLiftFromMs,prev);anchors.set(p.elapsedMs,p);
+  const from=p.backgroundLiftFromMs??p.mapLiftGapFromMs;
+  if(from!==undefined&&from===prev.elapsedMs&&p.elapsedMs!==undefined){
+   anchors.set(from,prev);anchors.set(p.elapsedMs,p);
   }
  }
  if(anchors.size){
   const keep=simplified.filter(p=>p.elapsedMs===undefined||!anchors.has(p.elapsedMs));
   keep.push(...anchors.values());keep.sort((a,b)=>(a.elapsedMs??0)-(b.elapsedMs??0));
-  return {points:keep,markers:markers.sort((a,b)=>a.start-b.start)};
+  return {points:keep,markers:withoutInLiftStops(markers.sort((a,b)=>a.start-b.start),rawPoints)};
  }
- return {points:simplified,markers:markers.sort((a,b)=>a.start-b.start)};
+ return {points:simplified,markers:withoutInLiftStops(markers.sort((a,b)=>a.start-b.start),rawPoints)};
 }
+/** A stillness interval during the same confirmed cable ride is not a
+ * skier's stop. Require lift motion on both sides and local aligned
+ * progress; never suppress a manual pause, station or a nearby ski stop. */
+export function withoutInLiftStops(markers:readonly StopMarker[],points:readonly RoutePoint[],rides:readonly {rideStart?:number;rideEnd?:number}[]=[]):StopMarker[]{
+ const time=(p:RoutePoint)=>p.elapsedMs??NaN;
+ const confirmed=(p:RoutePoint)=>p.activity==='lift'&&!p.breakBefore;
+ return markers.filter(marker=>{
+  if(marker.kind)return true;
+  if(rides.some(r=>r.rideStart!==undefined&&r.rideEnd!==undefined&&marker.start>r.rideStart&&marker.end<r.rideEnd))return false;
+  const before=points.filter(p=>time(p)>=marker.start-60000&&time(p)<=marker.start&&confirmed(p));
+  const after=points.filter(p=>time(p)>=marker.end&&time(p)<=marker.end+60000&&confirmed(p));
+  if(before.length<3||after.length<3||marker.end-marker.start>180000)return true;
+  const a=before[0],b=before.at(-1)!,c=after[0],d=after.at(-1)!;
+  if(marker.start-time(b)>20000||time(c)-marker.end>20000||
+     points.some(p=>time(p)>time(a)&&time(p)<=time(d)&&(p.activity==='ski'||p.breakBefore)))return true;
+  const scale=111195*Math.cos(a.lat*Math.PI/180);
+  const v=(p:{lat:number;lon:number},q:{lat:number;lon:number})=>[(q.lon-p.lon)*scale,(q.lat-p.lat)*111195];
+  const [dx,dy]=v(a,d),len=Math.hypot(dx,dy);
+  if(len<50)return true;
+  const [ax,ay]=v(a,b),[bx,by]=v(c,d);
+  const aligned=(x:number,y:number)=>Math.hypot(x,y)>=15&&(x*dx+y*dy)/(Math.hypot(x,y)*len)>=.85;
+  if(!aligned(ax,ay)||!aligned(bx,by))return true;
+  const [mx,my]=v(a,marker),along=(mx*dx+my*dy)/len;
+  return along<10||along>len-10||Math.abs(mx*dy-my*dx)/len>35||
+    points.some(p=>time(p)>=time(a)&&time(p)<=time(d)&&Math.abs(v(a,p)[0]*dy-v(a,p)[1]*dx)/len>65);
+ });
+}
+
 export function stopDuration(ms:number){
  const s=Math.floor(Math.max(0,ms)/1000),h=Math.floor(s/3600),m=Math.floor(s/60)%60;
  return (h?h+'u ':'')+(m||h?m+'m ':'')+s%60+'s';
