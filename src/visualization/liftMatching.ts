@@ -74,7 +74,11 @@ function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
   const p=points[i],previous=points[i-1];
   const dt=p.elapsedMs!==undefined&&previous?.elapsedMs!==undefined?p.elapsedMs-previous.elapsedMs:0;
   // A hard recording break, ski edge or large elapsed gap may never be snapped.
-  const boundary=i>0&&(p.activity==='ski'||(p.breakBefore&&!p.estimatedBefore&&!p.liftGapCandidate)||dt>20000||dt<0);
+  // A confirmed valley cable has continuous speed/IMU observations even
+  // if its position fixes were rejected. Only this specific evidence may
+  // extend a map match over a longer positional gap; never general outages.
+  const observedCableGap=p.cableTransit&&p.activity==='lift'&&previous?.activity==='lift'&&dt>0&&dt<=150000;
+  const boundary=i>0&&(p.activity==='ski'||(!observedCableGap&&((p.breakBefore&&!p.estimatedBefore&&!p.liftGapCandidate)||dt>20000))||dt<0);
   if(boundary||!projected[i]){if(i>start)consider(start,i-1);start=projected[i]?i:i+1;}
  }
  if(start<points.length)consider(start,points.length-1);

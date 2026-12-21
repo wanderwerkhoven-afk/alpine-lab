@@ -48,10 +48,10 @@ export class RunDetector{
  // A deliberate pause is not a lift. Keep the last descent until resume or stop.
  pause(t:number){this.pausedAt=t;}
  resume(){if(this.pausedAt!==null)this.resumed=true;this.pausedAt=null;}
- finish(t:number){
+ finish(t:number,reason:'session_end'|'ascent'='session_end'){
   t=this.pausedAt??t;this.pausedAt=null;
   if(this.previous&&t-this.previous.elapsedMs>RUN_LIMITS.maxGapMs){this.gap();return;}
-  const candidate=this.candidate();if(candidate)this.runs.push({...candidate,endReason:'session_end'});
+  const candidate=this.candidate();if(candidate)this.runs.push({...candidate,endReason:reason});
   this.clear();
  }
  update(p:Position){

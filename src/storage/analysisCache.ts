@@ -3,7 +3,7 @@ import type {Analysis,RoutePoint} from '../analytics/session.ts';
 import type {Session} from '../sensors/types.ts';
 
 // Bump whenever analytics semantics or the cached data shape change.
-export const ANALYSIS_CACHE_VERSION=26;
+export const ANALYSIS_CACHE_VERSION=27;
 export type SessionSummary=Pick<Analysis,'distanceM'|'descentM'|'speedMax'|'gMax'|'elapsedMs'|'activity'>&{route:RoutePoint[];runCount:number|null;turnCount:number|null};
 export type CacheRecord<T>={id:string;version:number;signature:string;sampleCount:number;value:T};
 export function cacheable(session:Session){return session.status==='stopped'||session.status==='interrupted';}

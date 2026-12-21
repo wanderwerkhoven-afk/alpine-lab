@@ -2,6 +2,7 @@ import {extractActivityWindows,predictActivityWindows,type ActivityModelAnalysis
 import {DYNAMIC_MARKER,readReference,type RestReference} from '../physics/dynamicCalibration.ts';
 import {activityDuration,activityFix,type ActivityDuration,type ActivityFix} from './activity.ts';
 import {recoverSkiActivity,recoverSkiRuns,mergePausedRuns,type RecoveryFix} from './skiRecovery.ts';
+import {detectValleyCables,applyValleyCables,type CableFix} from './cableTransit.ts';
 import {RunDetector,type RunAnalysis} from './runs.ts';
 import {VelocityEngine,type SpeedSource} from '../physics/velocity.ts';
 import {detectGpsTurns} from './turns.ts';
@@ -10,7 +11,7 @@ import type {Sample,Motion,Position,Session} from '../sensors/types.ts';
 import {segmentDistance,finite,haversine} from '../physics/metrics.ts';
 import {gpsQuality,lowPass} from '../physics/pocket.ts';
 export type PlotPoint={t:number;y:number;breakBefore?:boolean;fixTimestampMs?:number};
-export type RoutePoint={lat:number;lon:number;elapsedMs?:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;stationary?:boolean;stationConnector?:boolean;gpsAccuracyM?:number;reportedSpeedMps?:number|null;strongMotion?:boolean;activity?:'lift'|'ski'};
+export type RoutePoint={lat:number;lon:number;elapsedMs?:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;cableTransit?:boolean;stationary?:boolean;stationConnector?:boolean;gpsAccuracyM?:number;reportedSpeedMps?:number|null;strongMotion?:boolean;activity?:'lift'|'ski'};
 export type Analysis={activityModel?:ActivityModelAnalysis;activity:ActivityDuration;restReferences:RestReference[];count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;pauseIntervals:{start:number;end:number;open?:boolean}[];speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];filteredLoad:PlotPoint[];pauseReasons:{t:number;reason:string}[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>;imuTurns:ImuTurnAnalysis};
 export type AnalysisSample=Sample|(Pick<Motion,"kind"|"elapsedMs"|"gLoad"|"phase">)|{kind:"imu-bin";elapsedMs:number;imu:ImuPoint};
 const MAX_TERMINAL_PAUSE_MS=10*60*1000;
@@ -38,7 +39,7 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
  const a:Analysis={activity:{skiMs:0,liftMs:0,stillMs:0,unknownMs:0,liftIntervals:[],skiIntervals:[],stillIntervals:[]},restReferences:[],count:totalCount,motionCount:0,gpsAccepted:0,gpsRejected:0,distanceM:null,descentM:null,speedMax:null,gMax:null,elapsedMs:0,pausedMs:null,pauseIntervals:[],speed:[],distanceTrend:[],descentEvents:[],speedSources:{system:0,position:0},altitude:[],load:[],filteredLoad:[],pauseReasons:[],route:[],runAnalysis:{runs:[],count:null,incomplete:false},turnAnalysis:{turns:[],comparisons:0},imuTurns:{turns:[],eligibleMs:0,observedMs:0,signSource:'prototype',signCorrelation:null,signSamples:0,rejected:0,available:false}};
  const velocity=new VelocityEngine();
  const imuPoints:ImuPoint[]=[],binner=new ImuBinner();let bias:RestReference['rotationBias']|undefined;
- const runs=new RunDetector();let filterG:number|null=null,filterT:number|null=null;
+ let runs=new RunDetector();const cableFixes:CableFix[]=[];let cableBreak=true;const runEvents:({t:number;label:string}|Position)[]=[];let filterG:number|null=null,filterT:number|null=null;
  const routeTimes:number[]=[];
  const turnFixes:(Position|null)[]=[];const activityFixes:ActivityFix[]=[];let activityBreak=true,activityPaused=false;
  const recoveryFixes:RecoveryFix[]=[];let recoveryBreak=true;
@@ -51,13 +52,14 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
   if(sample.kind==='imu-bin'){if(session.pocket)imuPoints.push(sample.imu);continue;}
   if(sample.kind==='marker'){
    if(sample.label==='pause')activityPaused=true;else if(sample.label==='resume'||sample.label==='start')activityPaused=false;
-   if(['pause','resume','page_hidden','page_visible','recording_recovered','stop','start'].includes(sample.label)||sample.label.startsWith('gps_error_')){activityBreak=true;recoveryBreak=true;}
+   if(['pause','resume','page_hidden','page_visible','recording_recovered','stop','start'].includes(sample.label)||sample.label.startsWith('gps_error_')){activityBreak=true;recoveryBreak=true;cableBreak=true;}
    if(sample.label.startsWith(DYNAMIC_MARKER)||sample.label.startsWith('calibration_result:')){const ref=readReference(sample.label);if(ref){const p=binner.boundary();if(p)imuPoints.push(p);bias=ref.rotationBias;if(sample.label.startsWith(DYNAMIC_MARKER))a.restReferences.push(ref);}}
    if(sample.label==='calibration_complete')pocketValid=true;
    if(sample.label.startsWith('pause_reason:')&&pauseStart!==null){try{const reason=JSON.parse(sample.label.slice('pause_reason:'.length));if(typeof reason==='string'){a.pauseReasons=a.pauseReasons.filter(r=>r.t!==pauseStart);if(reason.trim())a.pauseReasons.push({t:pauseStart,reason});}}catch{/* malformed marker */}}
    if(sample.label.startsWith('motion_gap_ms_')||['pause','resume','recording_recovered','page_hidden','page_visible','stop','start'].includes(sample.label)){filterG=null;filterT=null;const p=binner.boundary();if(p)imuPoints.push(p);}
 
    if(sample.label.startsWith('pocket_placement_start:')||['calibration_failed','calibration_interrupted','calibration_unavailable','pause','resume','recording_recovered','page_hidden'].includes(sample.label)){pocketValid=false;bias=undefined;const p=binner.boundary();if(p)imuPoints.push(p);}
+   runEvents.push({t,label:sample.label});
    if(sample.label==='stop'&&session.status==='stopped')runs.finish(t);
    else if(sample.label==='pause')runs.pause(t);
    else if(sample.label==='resume')runs.resume();
@@ -104,7 +106,12 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
     recoveryFixes.push({position:{...sample,quality},breakBefore:recoveryBreak});recoveryBreak=false;
    }
   }else if(quality!=='duplicate'&&quality!=='out_of_order')recoveryBreak=true;
-  runs.update({...sample,quality});
+  if(!activityPaused&&(quality==='accepted'||quality==='poor_accuracy')&&Number.isFinite(age)&&age>=-1000&&age<=5000&&
+   Number.isFinite(sample.accuracyM)&&sample.accuracyM>=0&&Number.isFinite(sample.latitude)&&Math.abs(sample.latitude)<=90&&Number.isFinite(sample.longitude)&&Math.abs(sample.longitude)<=180){
+   const prev=cableFixes.at(-1)?.position;
+   if(!prev||t>prev.elapsedMs&&sample.fixTimestampMs>prev.fixTimestampMs){cableFixes.push({position:{...sample,quality},breakBefore:cableBreak});cableBreak=false;}
+  }else if(quality!=='duplicate'&&quality!=='out_of_order')cableBreak=true;
+  runEvents.push({...sample,quality});runs.update({...sample,quality});
   const {reading}=velocity.update({...sample,quality});
   if(reading){a.speed.push({t,y:reading.mps*3.6,fixTimestampMs:reading.fixTimestampMs,breakBefore:reading.breakBefore||a.speed.length===0});a.speedSources[reading.source]++;}
   if(quality!=='accepted'||!Number.isFinite(sample.latitude)||!Number.isFinite(sample.longitude)){a.gpsRejected++;if(quality!=='duplicate'&&quality!=='out_of_order'){turnFixes.push(null);activityBreak=true;}continue;}
@@ -153,7 +160,29 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
  else{if(session.status==='stopped')runs.finish(a.elapsedMs);else runs.gap();a.runAnalysis=runs.result();}
  const lastImu=binner.flush();if(lastImu)imuPoints.push(lastImu);
  imuPoints.sort((a,b)=>a.t-b.t);
- a.activity=recoverSkiActivity(activityDuration(activityFixes,a.elapsedMs,a.runAnalysis.runs),recoveryFixes,imuPoints);
+ const cables=detectValleyCables(cableFixes,imuPoints,a.elapsedMs);
+ if(cables.length){
+  // Replay the run state machine, closing real descents before a qualified
+  // cable and excluding its valley dip from the ski-run candidate.
+  const wasEvaluable=a.runAnalysis.count!==null;
+  runs=new RunDetector();let ci=0,inside=false;
+  for(const event of runEvents){
+   const t='label' in event?event.t:event.elapsedMs;
+   while(ci<cables.length&&t>cables[ci].end){ci++;inside=false;}
+   const c=cables[ci];
+   if(c&&t>=c.start&&t<=c.end){if(!inside){runs.finish(t,'ascent');inside=true;}continue;}
+   if('label' in event){
+    if(event.label==='stop'&&session.status==='stopped')runs.finish(t);
+    else if(event.label==='pause')runs.pause(t);
+    else if(event.label==='resume')runs.resume();
+    else if(['page_hidden','page_visible','recording_recovered','start','stop'].includes(event.label)||event.label.startsWith('gps_error_'))runs.gap();
+   }else runs.update(event);
+  }
+  if(session.status==='paused')a.runAnalysis=runs.preview(a.elapsedMs);
+  else{if(session.status==='stopped')runs.finish(a.elapsedMs);else runs.gap();a.runAnalysis=runs.result();}
+  if(wasEvaluable&&a.runAnalysis.count===null)a.runAnalysis={...a.runAnalysis,count:a.runAnalysis.runs.length};
+ }
+ a.activity=recoverSkiActivity(applyValleyCables(activityDuration(activityFixes,a.elapsedMs,a.runAnalysis.runs),cables,a.elapsedMs),recoveryFixes,imuPoints);
  if(session.status==='stopped'||session.status==='interrupted')a.activityModel=predictActivityWindows(extractActivityWindows(recoveryFixes,imuPoints,a.elapsedMs,a.pauseIntervals,a.activity));
  a.runAnalysis=mergePausedRuns(recoverSkiRuns(a.runAnalysis,a.activity,recoveryFixes,imuPoints),a.activity,recoveryFixes,a.pauseIntervals);
  for(const kind of ['lift','ski'] as const){
@@ -164,6 +193,15 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
    while(index<intervals.length&&intervals[index].end<=start)index++;
    const interval=intervals[index];
    if(!a.route[i].breakBefore&&interval&&start>=interval.start&&end<=interval.end)a.route[i].activity=kind;
+  }
+ }
+ // The transit is observed in raw GPS speed + IMU, even where position
+ // accuracy rejects a fix. Only matching OSM geometry may draw the missing
+ // position segment; no estimated coordinates or distance are introduced.
+ for(let i=1;i<a.route.length;i++){
+  const start=routeTimes[i-1],end=routeTimes[i];
+  if(cables.some(c=>start>=c.start&&end<=c.end)){
+   a.route[i].activity='lift';a.route[i].cableTransit=true;
   }
  }
  // Carry the map color through brief joins between classified ski edges.
