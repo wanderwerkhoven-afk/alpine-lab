@@ -1,6 +1,6 @@
 import {DashboardSnow,SessionSnow} from './SnowConditions.tsx';
 import React,{useEffect,useMemo,useState} from 'react';
-import {AREAS,dateKey,activeWeatherHours,fetchWeather,identifyArea,readWeather,requestKey,weatherLabel,type CachedWeather,type WeatherArea,type WeatherModel,type WeatherRequest} from '../weather/weather.ts';
+import {AREAS,dateKey,activeWeatherHours,fetchWeather,forecastForLevel,identifyArea,readWeather,requestKey,weatherLabel,type CachedWeather,type WeatherArea,type WeatherLevel,type WeatherModel,type WeatherRequest} from '../weather/weather.ts';
 import type {Session} from '../sensors/types.ts';
 import type {Analysis} from '../analytics/session.ts';
 
@@ -25,27 +25,27 @@ function useWeather(request:WeatherRequest|null,enabled:boolean){
 function AreaSelect({value,onChange,placeholder=false}:{value:string;onChange:(id:string)=>void;placeholder?:boolean}){
  return <select className="weather-select" aria-label="Skigebied" value={value} onChange={e=>onChange(e.target.value)}>{placeholder&&<option value="">Kies skigebied</option>}{AREAS.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>;
 }
-function Current({model,title,height}:{model:WeatherModel;title:string;height:number}){
+function Current({model,title,height,selected,onSelect}:{model:WeatherModel;title:string;height:number;selected:boolean;onSelect:()=>void}){
  const c=model.current, w=weatherLabel(c?.weather_code);
- return <div className={'weather-level '+(title==='Berg'?'weather-level-summit':'weather-level-valley')}>
-  <div className="weather-level-top"><strong>{title}</strong><span>{height.toLocaleString('nl-NL')} m</span></div>
-  <div className="weather-reading">
+ return <button type="button" className={'weather-level '+(title==='Berg'?'weather-level-summit':'weather-level-valley')} aria-pressed={selected} aria-label={'Weersverwachting '+title.toLowerCase()} onClick={onSelect}>
+  <span className="weather-level-top"><strong>{title}</strong><span>{height.toLocaleString('nl-NL')} m</span></span>
+  <span className="weather-reading">
    <strong className="weather-temp">{fmt(c?.temperature_2m,'°')}</strong>
    <span className="weather-current-icon" aria-hidden="true">{w.icon}</span>
-  </div>
+  </span>
   <span className="weather-description">{w.label}</span>
-  <dl className="weather-metrics">
-   <div><dt>Gevoel</dt><dd>{fmt(c?.apparent_temperature,'°')}</dd></div>
-   <div><dt>Wind</dt><dd>{fmt(c?.wind_speed_10m,' km/u')}</dd></div>
-   <div><dt>Vlagen</dt><dd>{fmt(c?.wind_gusts_10m,' km/u')}</dd></div>
-  </dl>
- </div>;
+  <span className="weather-metrics">
+   <span>Gevoel <b>{fmt(c?.apparent_temperature,'°')}</b></span>
+   <span>Wind <b>{fmt(c?.wind_speed_10m,' km/u')}</b></span>
+   <span>Vlagen <b>{fmt(c?.wind_gusts_10m,' km/u')}</b></span>
+  </span>
+ </button>;
 }
 function ForecastDays({model}:{model:WeatherModel}){
  const d=model.daily;if(!d)return null;
  return <div className="weather-days">{d.time.map((t,i)=>{if(dateKey(t*1000)<dateKey(Date.now()))return null;const w=weatherLabel(d.weather_code?.[i]);return <div className="weather-day" key={t}><span>{weekday(t)}</span><span className="weather-day-icon" title={w.label}>{w.icon}</span><strong>{fmt(d.temperature_2m_min?.[i],'°')} / {fmt(d.temperature_2m_max?.[i],'°')}</strong><span>❄ {fmt(d.snowfall_sum?.[i],' cm')}</span><span>☀ {d.sunshine_duration?.[i]!=null?fmt(d.sunshine_duration[i]!/3600,' u'):'—'}</span></div>})}</div>;
 }
-function Hourly({model,compact=false}:{model:WeatherModel;compact?:boolean}){
+function Hourly({model,label,compact=false}:{model:WeatherModel;label:string;compact?:boolean}){
  const now=Date.now(),h=model.hourly,c=model.current;
  const upcoming=h.time.flatMap((time,i)=>time*1000>now?[{
   key:time,label:localTime(time*1000),code:h.weather_code?.[i],temp:h.temperature_2m?.[i],gust:h.wind_gusts_10m?.[i],
@@ -56,7 +56,7 @@ function Hourly({model,compact=false}:{model:WeatherModel;compact?:boolean}){
  }]:[];
  const readings=[...current,...upcoming];
  if(!readings.length)return <p className="hint">Geen uurlijkse weersverwachting beschikbaar.</p>;
- return <ul className={'weather-hour-strip'+(compact?' compact':'')} aria-label="Uurlijkse weersverwachting op de berg">
+ return <ul className={'weather-hour-strip'+(compact?' compact':'')} aria-label={"Uurlijkse weersverwachting · "+label}>
   {readings.map(({key,label,code,temp,gust})=>{
    const weather=weatherLabel(code);
    return <li key={key} className={key==='current'?'weather-hour-current':undefined}>
@@ -71,10 +71,11 @@ function Hourly({model,compact=false}:{model:WeatherModel;compact?:boolean}){
 function Sources({area,cached}:{area:WeatherArea;cached?:CachedWeather|null}){
  return <div className="weather-source"><a href={area.bergfex} target="_blank" rel="noopener noreferrer">Bergfex · sneeuwbericht, liften & webcams ↗</a><p className="hint">Modelgegevens: <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · representatieve hoogtes{cached?' · opgehaald '+new Date(cached.fetchedAt).toLocaleString('nl-NL',{timeZone:'Europe/Vienna',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''}</p></div>;
 }
-export function WeatherDashboard({area,onAreaChange,compact=false,enabled,onOpen,onBack}:{area:WeatherArea;onAreaChange:(area:WeatherArea)=>void;compact?:boolean;enabled:boolean;onOpen?:()=>void;onBack?:()=>void}){
+export function WeatherDashboard({area,onAreaChange,level,onLevelChange,compact=false,enabled,onOpen,onBack}:{area:WeatherArea;onAreaChange:(area:WeatherArea)=>void;level:WeatherLevel;onLevelChange:(level:WeatherLevel)=>void;compact?:boolean;enabled:boolean;onOpen?:()=>void;onBack?:()=>void}){
  const r=useWeather({area},enabled);const c=r.value;
+ const forecast=c?forecastForLevel(c.data,level):null;
  const change=(id:string)=>{const next=AREAS.find(a=>a.id===id);if(next)onAreaChange(next);};
- return <>{!compact&&<div className="section-title"><h2 className="page-title">Bergweer</h2><button onClick={onBack}>Terug</button></div>}<section className="panel weather-panel weather-dashboard"><div className="section-title weather-heading"><h2>{compact?'Bergweer':'Vandaag'}</h2>{compact?<button className="weather-forecast-link" onClick={onOpen}>Verwachting <span aria-hidden="true">↗</span></button>:<button className="text-button" disabled={!enabled||r.loading} onClick={r.refresh}>Vernieuwen</button>}</div><AreaSelect value={area.id} onChange={change}/>{c?<div className="weather-levels"><Current model={c.data.valley} title="Dal" height={area.valley}/><Current model={c.data.mountain} title="Berg" height={area.mountain}/></div>:<p className="hint">{r.loading?'Weer ophalen…':!enabled?'Weer ophalen gepauzeerd tijdens de opname.':'Weer momenteel niet beschikbaar.'}</p>}{r.error&&c&&<p className="hint">Offline of bron niet bereikbaar · laatst opgeslagen weer.</p>}{r.error&&!c&&<button disabled={!enabled} onClick={r.refresh}>Probeer opnieuw</button>}{c&&<div className="weather-hour-panel"><h3>Komende uren · berg</h3><Hourly model={c.data.mountain} compact={compact}/></div>}{!compact&&c&&<><h3>5 dagen · berg</h3><ForecastDays model={c.data.mountain}/><h3>5 dagen · dal</h3><ForecastDays model={c.data.valley}/></>}<DashboardSnow key={area.id} area={area} cached={c} compact={compact} enabled={enabled}/><Sources area={area} cached={c}/></section></>;
+ return <>{!compact&&<div className="section-title"><h2 className="page-title">Bergweer</h2><button onClick={onBack}>Terug</button></div>}<section className="panel weather-panel weather-dashboard"><div className="section-title weather-heading"><h2>{compact?'Bergweer':'Vandaag'}</h2>{compact?<button className="weather-forecast-link" onClick={onOpen}>Verwachting <span aria-hidden="true">↗</span></button>:<button className="text-button" disabled={!enabled||r.loading} onClick={r.refresh}>Vernieuwen</button>}</div><AreaSelect value={area.id} onChange={change}/>{c?<div className="weather-levels"><Current model={c.data.valley} title="Dal" height={area.valley} selected={level==='valley'} onSelect={()=>onLevelChange('valley')}/><Current model={c.data.mountain} title="Berg" height={area.mountain} selected={level==='mountain'} onSelect={()=>onLevelChange('mountain')}/></div>:<p className="hint">{r.loading?'Weer ophalen…':!enabled?'Weer ophalen gepauzeerd tijdens de opname.':'Weer momenteel niet beschikbaar.'}</p>}{r.error&&c&&<p className="hint">Offline of bron niet bereikbaar · laatst opgeslagen weer.</p>}{r.error&&!c&&<button disabled={!enabled} onClick={r.refresh}>Probeer opnieuw</button>}{forecast&&<div className="weather-hour-panel"><h3 aria-live="polite">Komende uren · {forecast.label}</h3><Hourly key={level} model={forecast.model} label={forecast.label} compact={compact}/></div>}{!compact&&forecast&&<><h3>5 dagen · {forecast.label}</h3><ForecastDays key={level} model={forecast.model}/></>}<DashboardSnow key={area.id} area={area} cached={c} compact={compact} enabled={enabled}/><Sources area={area} cached={c}/></section></>;
 }
 export function SessionWeather({session,analysis,enabled}:{session:Session;analysis:Analysis;enabled:boolean}){
  const matched=useMemo(()=>identifyArea(analysis.route),[analysis.route]);

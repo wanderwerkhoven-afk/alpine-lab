@@ -6,6 +6,9 @@ export const AREAS:WeatherArea[]=[
 export type Series={time:number[];[key:string]:(number|null)[]};
 export type WeatherModel={current?:Record<string,number|null>;hourly:Series;daily?:Series};
 export type WeatherData={valley:WeatherModel;mountain:WeatherModel};
+export type WeatherLevel=keyof WeatherData;
+export const WEATHER_LEVEL_LABELS:Record<WeatherLevel,string>={valley:'dal',mountain:'berg'};
+export function forecastForLevel(data:WeatherData,level:WeatherLevel){return {model:data[level],label:WEATHER_LEVEL_LABELS[level]}}
 export type CachedWeather={fetchedAt:number;data:WeatherData};
 export type WeatherRequest={area:WeatherArea;start?:number;end?:number};
 const HOUR=3600000, DAY=24*HOUR, PREFIX='alpine-weather-v1:', SCHEMA='snow2:';
