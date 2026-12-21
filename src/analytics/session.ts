@@ -1,3 +1,4 @@
+import {extractActivityWindows,predictActivityWindows,type ActivityModelAnalysis} from './activityModel.ts';
 import {DYNAMIC_MARKER,readReference,type RestReference} from '../physics/dynamicCalibration.ts';
 import {activityDuration,activityFix,type ActivityDuration,type ActivityFix} from './activity.ts';
 import {recoverSkiActivity,recoverSkiRuns,mergePausedRuns,type RecoveryFix} from './skiRecovery.ts';
@@ -10,7 +11,7 @@ import {segmentDistance,finite,haversine} from '../physics/metrics.ts';
 import {gpsQuality,lowPass} from '../physics/pocket.ts';
 export type PlotPoint={t:number;y:number;breakBefore?:boolean;fixTimestampMs?:number};
 export type RoutePoint={lat:number;lon:number;elapsedMs?:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;stationary?:boolean;stationConnector?:boolean;gpsAccuracyM?:number;reportedSpeedMps?:number|null;strongMotion?:boolean;activity?:'lift'|'ski'};
-export type Analysis={activity:ActivityDuration;restReferences:RestReference[];count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;pauseIntervals:{start:number;end:number;open?:boolean}[];speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];filteredLoad:PlotPoint[];pauseReasons:{t:number;reason:string}[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>;imuTurns:ImuTurnAnalysis};
+export type Analysis={activityModel?:ActivityModelAnalysis;activity:ActivityDuration;restReferences:RestReference[];count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;pauseIntervals:{start:number;end:number;open?:boolean}[];speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];filteredLoad:PlotPoint[];pauseReasons:{t:number;reason:string}[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>;imuTurns:ImuTurnAnalysis};
 export type AnalysisSample=Sample|(Pick<Motion,"kind"|"elapsedMs"|"gLoad"|"phase">)|{kind:"imu-bin";elapsedMs:number;imu:ImuPoint};
 const MAX_TERMINAL_PAUSE_MS=10*60*1000;
 // Only an explicit stop during a short final pause qualifies. Keep the
@@ -153,6 +154,7 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
  const lastImu=binner.flush();if(lastImu)imuPoints.push(lastImu);
  imuPoints.sort((a,b)=>a.t-b.t);
  a.activity=recoverSkiActivity(activityDuration(activityFixes,a.elapsedMs,a.runAnalysis.runs),recoveryFixes,imuPoints);
+ if(session.status==='stopped'||session.status==='interrupted')a.activityModel=predictActivityWindows(extractActivityWindows(recoveryFixes,imuPoints,a.elapsedMs,a.pauseIntervals,a.activity));
  a.runAnalysis=mergePausedRuns(recoverSkiRuns(a.runAnalysis,a.activity,recoveryFixes,imuPoints),a.activity,recoveryFixes,a.pauseIntervals);
  for(const kind of ['lift','ski'] as const){
   const intervals=kind==='lift'?a.activity.liftIntervals:a.activity.skiIntervals;
