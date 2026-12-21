@@ -8,9 +8,10 @@ import type {GeoJSONSource,Map as RouteMap,Popup as RoutePopup} from 'maplibre-g
 import type {FeatureCollection,LineString,Point} from 'geojson';
 import {collapseStationaryRoute,stopDuration,withoutInLiftStops} from '../visualization/stationaryRoute.ts';
 import type {LiftInterval} from '../analytics/activity.ts';
+import type {TurnFocus} from '../visualization/turnFocus.ts';
 import type {RoutePoint} from '../analytics/session.ts';
 
-export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,fallback}:{points:RoutePoint[];stillIntervals:LiftInterval[];pauseIntervals?: (LiftInterval&{open?:boolean})[];fallback:ReactNode}){
+export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,fallback,focus,onFocusClose}:{points:RoutePoint[];stillIntervals:LiftInterval[];pauseIntervals?: (LiftInterval&{open?:boolean})[];fallback:ReactNode;focus?:TurnFocus|null;onFocusClose?:()=>void}){
  const {points,markers}=useMemo(()=>collapseStationaryRoute(rawPoints,stillIntervals,pauseIntervals),[rawPoints,stillIntervals,pauseIntervals]);
  const container=useRef<HTMLDivElement>(null);
  const viewport=useRef<HTMLDialogElement>(null);
@@ -19,6 +20,14 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
  const [liftStatus,setLiftStatus]=useState<'idle'|'loading'|'matched'|'unmatched'|'failed'>('idle');
  const [inferredLiftMs,setInferredLiftMs]=useState(0);
  const [status,setStatus]=useState<'loading'|'ready'|'failed'>('loading');
+ const priorView=useRef<'grid'|'map'|'winter'>('grid');
+ useEffect(()=>{
+  if(!focus)return;
+  const dialog=viewport.current;if(!dialog)return;
+  if(!dialog.open){priorView.current=view;dialog.showModal();setExpanded(true);}
+  if(view==='grid')setView('map');
+  setStatus('loading');
+ },[focus]);
 
  const failed=view!=='grid'&&status==='failed';
  const showMap=view!=='grid'&&!failed;
@@ -47,6 +56,10 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    const coordinates=points.map(({lat,lon}):[number,number]=>[lon,lat]);
    const bounds=new M.LngLatBounds(coordinates[0],coordinates[0]);
    for(const coordinate of coordinates)bounds.extend(coordinate);
+   const focusBounds=focus?new M.LngLatBounds([focus.center.lon,focus.center.lat],[focus.center.lon,focus.center.lat]):null;
+   if(focusBounds&&focus)for(const p of focus.path)focusBounds.extend([p.lon,p.lat]);
+   const turnLine:FeatureCollection<LineString>={type:'FeatureCollection',features:focus&&focus.path.length>1?[{type:'Feature',geometry:{type:'LineString',coordinates:focus.path.map(p=>[p.lon,p.lat])},properties:{}}]:[]};
+   const turnMark:FeatureCollection<Point>={type:'FeatureCollection',features:focus?[{type:'Feature',geometry:{type:'Point',coordinates:[focus.center.lon,focus.center.lat]},properties:{}}]:[]};
    const stops=(shown:typeof markers):FeatureCollection<Point,{duration:string;label:string}>=>({type:'FeatureCollection',features:shown.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:(p.kind==='station'?'≈ ':'')+stopDuration(p.durationMs??p.end-p.start),label:p.kind==='pause'?'Pauze':p.kind==='station'?'Liftstation':'Stilstand'}}))});
    const routes=(ways:readonly LiftWay[])=>{
     const paths=liftDisplayPaths(points,ways);
@@ -60,7 +73,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
     return {data,stops:stops(withoutInLiftStops(markers,rawPoints,paths.filter(p=>p.matched))),matched:paths.some(path=>path.matched),inferredMs:paths.reduce((sum,p)=>sum+(p.inferredMs??0),0)};
    };
    map=new M.Map({
-    container:host,bounds,fitBoundsOptions:{padding:24,maxZoom:16},
+    container:host,bounds:focusBounds??bounds,fitBoundsOptions:{padding:focus?65:24,maxZoom:focus?18:16},
     scrollZoom:false,dragRotate:false,touchZoomRotate:true,touchPitch:false,
     pitchWithRotate:false,renderWorldCopies:false,attributionControl:{compact:false},
     style:{version:8,sources:{
@@ -68,6 +81,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
       attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
      route:{type:'geojson',data:routes([]).data,tolerance:.12},
      stops:{type:'geojson',data:stops(markers)},
+     'turn-line':{type:'geojson',data:turnLine},'turn-marker':{type:'geojson',data:turnMark},
     },layers:[
      {id:'basemap',type:'raster',source:'osm',paint:{'raster-saturation':winterRef.current?-1:0}},
      {id:'route-outline',type:'line',source:'route',filter:['==',['get','estimated'],false],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':8}},
@@ -76,6 +90,9 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
      {id:'station-route-color',type:'line',source:'route',filter:['==',['get','estimated'],true],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':3.5,'line-dasharray':[2,2]}},
      {id:'stop-hit',type:'circle',source:'stops',paint:{'circle-radius':14,'circle-opacity':0}},
      {id:'stop-markers',type:'circle',source:'stops',paint:{'circle-radius':4.5,'circle-color':'#7d8b99','circle-stroke-width':1.5,'circle-stroke-color':'#fff'}},
+     {id:'turn-line-outline',type:'line',source:'turn-line',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#18252c','line-width':12}},
+     {id:'turn-line-color',type:'line',source:'turn-line',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#ffae42','line-width':7}},
+     {id:'turn-marker',type:'circle',source:'turn-marker',paint:{'circle-radius':8,'circle-color':'#ffae42','circle-stroke-color':'#18252c','circle-stroke-width':2.5}},
     ]},
    });
    mapRef.current=map;
@@ -130,12 +147,13 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    stopPopup?.remove();
    map?.remove();
   };
- },[showMap,points,markers,rawPoints]);
+ },[showMap,points,markers,rawPoints,focus]);
  return <>
-  <dialog ref={viewport} className="session-route-viewport" aria-label="GPS-route"
-   role={expanded?'dialog':'region'} onClose={()=>setExpanded(false)}>
+  <dialog ref={viewport} className="session-route-viewport" aria-label={focus?'Bocht '+focus.number+' op de kaart':'GPS-route'}
+   role={expanded?'dialog':'region'} onClose={()=>{setExpanded(false);if(focus){setView(priorView.current);setStatus('loading');onFocusClose?.();}}}>
    {showMap?<div ref={container} className="session-route-map"
     role="region" aria-label="Zoombare GPS-route op OpenStreetMap"/>:fallback}
+   {focus&&<div className="route-turn-focus" role="status"><strong>Bocht {focus.number} · {focus.direction==='left'?'Links':'Rechts'}</strong><small>{failed?'Lokaal GPS-raster · geschatte locatie':'Geschatte GPS-locatie'}</small></div>}
    {points.length>0&&<div className="session-route-layer-controls">
     <button type="button" aria-label={nextLabel} title={nextLabel} onClick={()=>{
      if(!showMap&&nextView==='map')setStatus('loading');

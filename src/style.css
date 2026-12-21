@@ -334,3 +334,9 @@ body:has(.session-route-viewport:modal){overflow:hidden}
 .alpine-stop-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip,.alpine-stop-popup.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,.alpine-stop-popup.maplibregl-popup-anchor-top-right .maplibregl-popup-tip{border-bottom-color:var(--panel)}
 .alpine-stop-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip{border-right-color:var(--panel)}
 .alpine-stop-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip{border-left-color:var(--panel)}
+
+/* Selected IMU turn: compact label, consistent with the map controls. */
+.route-turn-focus{position:absolute;z-index:1001;top:calc(env(safe-area-inset-top) + 10px);left:62px;right:62px;max-width:250px;margin:0 auto;padding:8px 10px;border:1px solid var(--line);border-radius:11px;background:var(--button);color:var(--ink);box-shadow:0 2px 8px #0002;text-align:center;pointer-events:none}
+.route-turn-focus strong,.route-turn-focus small{display:block;line-height:1.25}
+.route-turn-focus strong{font-size:.92rem}.route-turn-focus small{font-size:.68rem;color:var(--muted);margin-top:3px}
+.session-route-viewport:modal .route-turn-focus{left:calc(env(safe-area-inset-left) + 62px);right:calc(env(safe-area-inset-right) + 62px)}
