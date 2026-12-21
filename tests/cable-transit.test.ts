@@ -36,3 +36,9 @@ test('map may match the cable across rejected positional fixes only with continu
  const ordinary=a.route.map(p=>({...p,cableTransit:undefined}));
  assert.ok(!liftDisplayPaths(ordinary,[way]).filter(p=>p.matched).some(p=>p.points[0].lon<13.005&&p.points.at(-1)!.lon>13.013));
 });
+test('ordinary uphill cable extends from confirmed ascent anchors, not from quiet descent alone',()=>{
+ const {fixes,imu}=create();
+ const uphill=fixes.map((x,i)=>({...x,position:{...x.position,altitudeM:1100+i}}));
+ assert.deepEqual(detectValleyCables(uphill,imu,180000),[]);
+ assert.deepEqual(detectValleyCables(uphill,imu,180000,[{start:40000,end:120000}]),[{start:0,end:179000}]);
+});

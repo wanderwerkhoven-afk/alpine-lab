@@ -34,7 +34,7 @@ function geometry(way:LiftWay){
   const result=[lo.point,...coords.filter((_,i)=>lengths[i]>lo.along&&lengths[i]<hi.along),hi.point];
   return reverse?result.reverse():result;
  }
- return {project,slice};
+ return {project,slice,length:lengths.at(-1)!,terminal:(end:boolean):Projection=>({distance:0,along:end?lengths.at(-1)!:0,point:end?coords.at(-1)!:coords[0]})};
 }
 type Match={start:number;end:number;way:number;path:Coordinate[];error:number;span:number};
 
@@ -45,7 +45,7 @@ function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
  function consider(from:number,to:number){
   // Require classified lift edges, including strong anchors at both ends.
   const anchors:number[]=[];
-  for(let i=from+1;i<=to;i++)if(points[i].activity==='lift'&&projected[i-1]!.distance<=ANCHOR_RADIUS&&projected[i]!.distance<=ANCHOR_RADIUS)anchors.push(i);
+  for(let i=from+1;i<=to;i++)if(points[i].activity==='lift'&&projected[i-1]&&projected[i]&&projected[i-1]!.distance<=ANCHOR_RADIUS&&projected[i]!.distance<=ANCHOR_RADIUS)anchors.push(i);
   if(anchors.length<3)return;
   // Do not fill an arbitrarily long ambiguous stretch between lift anchors.
   let group=0;
@@ -58,14 +58,25 @@ function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
    const first=anchors[group]-1,last=prev,n=last-first+1;
    if(k-group>=3){
     const a=projected[first]!,b=projected[last]!,net=b.along-a.along,span=Math.abs(net);
-    let backwards=0,close=0,error=0,largestReverse=0;
+    let backwards=0,close=0,error=0,largestReverse=0,observed=0;let previous:Projection|null=null;
     for(let i=first;i<=last;i++){
-     const p=projected[i]!;error+=p.distance;if(p.distance<=50)close++;
-     if(i>first){const reverse=Math.max(0,(projected[i-1]!.along-p.along)*Math.sign(net));backwards+=reverse;largestReverse=Math.max(largestReverse,reverse);}
+     const p=projected[i];if(!p)continue;observed++;error+=p.distance;if(p.distance<=50)close++;
+     if(previous){const reverse=Math.max(0,(previous.along-p.along)*Math.sign(net));backwards+=reverse;largestReverse=Math.max(largestReverse,reverse);}
+     previous=p;
     }
-    error/=n;
-    if(span>=80&&close/n>=.7&&error<=50&&backwards<=Math.max(45,span*.3)&&largestReverse<=75)
-     matches.push({start:first,end:last,way:way.id,path:g.slice(a,b),error,span});
+    error/=observed;
+    if(span>=80&&observed/n>=.85&&close/n>=.7&&error<=50&&backwards<=Math.max(45,span*.3)&&largestReverse<=75){
+     // Snap to endpoints only when the observed station fix supports the
+     // actual OSM terminal and the direction agrees with the matched ride.
+     let start=first,end=last,from=a,to=b;
+     const atTerminal=(p:Projection|null,terminal:Projection)=>!!p&&p.distance<=55&&Math.abs(p.along-terminal.along)<=65;
+     const startTerminal=g.terminal(net<0),endTerminal=g.terminal(net>0);
+     if(first>0&&points[first].mapLiftContinuation&&atTerminal(projected[first-1],startTerminal)&&Math.abs(a.along-startTerminal.along)<=650){start=first-1;from=startTerminal;}
+     else if(atTerminal(a,startTerminal))from=startTerminal;
+     if(last+1<points.length&&points[last+1].mapLiftContinuation&&atTerminal(projected[last+1],endTerminal)&&Math.abs(b.along-endTerminal.along)<=650){end=last+1;to=endTerminal;}
+     else if(atTerminal(b,endTerminal))to=endTerminal;
+     matches.push({start,end,way:way.id,path:g.slice(from,to),error,span:Math.abs(to.along-from.along)});
+    }
    }
    group=k;
   }
@@ -79,7 +90,11 @@ function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
   // extend a map match over a longer positional gap; never general outages.
   const observedCableGap=p.cableTransit&&p.activity==='lift'&&previous?.activity==='lift'&&dt>0&&dt<=150000;
   const boundary=i>0&&(p.activity==='ski'||(!observedCableGap&&((p.breakBefore&&!p.estimatedBefore&&!p.liftGapCandidate)||dt>20000))||dt<0);
-  if(boundary||!projected[i]){if(i>start)consider(start,i-1);start=projected[i]?i:i+1;}
+  // A few outlying fixes inside an already classified lift are not a
+  // reason to split its geometry. A bounded gap still needs anchors on
+  // both sides; a ski edge or hard break always remains a boundary.
+  const outlier=!projected[i]&&p.activity==='lift'&&previous?.activity==='lift'&&i+1<points.length&&points[i+1].activity==='lift'&&dt>0&&dt<=5000;
+  if(boundary||(!projected[i]&&!outlier)){if(i>start)consider(start,i-1);start=projected[i]?i:i+1;}
  }
  if(start<points.length)consider(start,points.length-1);
  return matches;

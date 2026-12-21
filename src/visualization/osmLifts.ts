@@ -36,18 +36,28 @@ export function loadOsmLifts(points:readonly Coordinate[]):Promise<LiftWay[]>{
  const query='[out:json][timeout:10];way["aerialway"~"'+TYPES+'"]('+box+');out geom;';
  const url='https://overpass-api.de/api/interpreter?data='+encodeURIComponent(query);
  const promise=(async()=>{
-  let cache:Cache|undefined;
+  let cache:Cache|undefined,stale:LiftWay[]|undefined;
   try{cache=await caches.open(CACHE);const hit=await cache.match(url);
-   if(hit&&Date.now()-Number(hit.headers.get('x-alpine-cache-time'))<TTL)return parseLiftWays(await hit.json());
+   if(hit){const age=Date.now()-Number(hit.headers.get('x-alpine-cache-time'));const ways=parseLiftWays(await hit.json());
+    if(age<TTL)return ways;
+    // Keep an older verified map as a fallback for an offline ski area.
+    if(age<90*24*60*60*1000)stale=ways;
+   }
   }catch{/* cache unavailable; network fallback */}
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
-  try{
-   const response=await fetch(url,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});
-   if(!response.ok)throw Error('Liftgeometrie niet beschikbaar');
-   const body=await response.json(),ways=parseLiftWays(body);
-   if(cache)try{await cache.put(url,new Response(JSON.stringify(body),{headers:{'Content-Type':'application/json','x-alpine-cache-time':String(Date.now())}}));}catch{/* optional cache */}
-   return ways;
-  }finally{clearTimeout(timer);}
+  // Independent public Overpass instance when the first server is busy.
+  // Both receive only the same coarse regional bounding box.
+  for(const endpoint of [url,'https://overpass.private.coffee/api/interpreter?data='+encodeURIComponent(query)]){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+   try{
+    const response=await fetch(endpoint,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+    if(!response.ok)throw Error('Liftgeometrie niet beschikbaar');
+    const body=await response.json(),ways=parseLiftWays(body);
+    if(cache)try{await cache.put(url,new Response(JSON.stringify(body),{headers:{'Content-Type':'application/json','x-alpine-cache-time':String(Date.now())}}));}catch{/* optional cache */}
+    return ways;
+   }catch{/* Try the other instance or the cached map. */}finally{clearTimeout(timer);}
+  }
+  if(stale)return stale;
+  throw Error('Liftgeometrie niet beschikbaar');
  })();
  memory.set(box,{time:Date.now(),promise});
  // Bounded in-memory region cache. Failed requests are retried after cooldown.

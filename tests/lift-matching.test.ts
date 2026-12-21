@@ -52,3 +52,20 @@ test('no geometry returns ordinary display and does not fabricate a match',()=>{
  const points=sample();
  assert.ok(liftDisplayPaths(points,[]).every(p=>!p.matched));
 });
+test('confirmed cable can use observed station fixes across positioning gaps in either direction',()=>{
+ const way={id:8,points:[{lat:47,lon:13},{lat:47,lon:13.02}]};
+ const ride:RoutePoint[]=Array.from({length:31},(_,i)=>({lat:47,lon:13.002+i*.0005,elapsedMs:80000+i*5000,...(i?{activity:'lift' as const,cableTransit:true}:{breakBefore:true,mapLiftContinuation:true})}));
+ const points:RoutePoint[]=[{lat:47.0001,lon:13.0001,elapsedMs:0},...ride,{lat:47.0001,lon:13.0199,elapsedMs:280000,breakBefore:true,mapLiftContinuation:true}];
+ const paths=liftDisplayPaths(points,[way]);const matched=paths.find(p=>p.matched)!;
+ assert.deepEqual(matched.points,way.points);
+ assert.equal(paths.some(p=>!p.matched&&p.points.length>1),false);
+ const reverse=points.toReversed().map((p,i,ps)=>({...p,elapsedMs:280000-p.elapsedMs!,activity:i>1&&i<ps.length-1?'lift' as const:undefined,mapLiftContinuation:i===1||i===ps.length-1,breakBefore:i===1||i===ps.length-1}));
+ assert.deepEqual(liftDisplayPaths(reverse,[way]).find(p=>p.matched)?.points,way.points.toReversed());
+ const uncertain=points.map(p=>({...p,mapLiftContinuation:undefined}));
+ assert.ok(liftDisplayPaths(uncertain,[way]).find(p=>p.matched)!.points[0].lon>13.001);
+});
+test('a brief position outlier does not interrupt an otherwise continuous classified lift',()=>{
+ const p=sample().map((x,i)=>({...x,activity:i?'lift' as const:undefined,lon:i===10?13.01:13.00015}));
+ const matched=liftDisplayPaths(p,[line]).filter(x=>x.matched);
+ assert.equal(matched.length,1);assert.deepEqual(matched[0].points,line.points);
+});

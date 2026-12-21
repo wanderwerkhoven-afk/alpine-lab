@@ -10,12 +10,12 @@ const reliable=(p:Position)=>Number.isFinite(p.accuracyM)&&p.accuracyM>=0&&p.acc
 const WIDTH=10000;
 // Fresh but inaccurate GPS contributes only cruise-speed evidence, not position
 // or altitude. The quiet IMU must be continuously observed throughout.
-export function detectValleyCables(fixes:readonly CableFix[],imu:readonly ImuPoint[],elapsedMs:number):LiftInterval[]{
+export function detectValleyCables(fixes:readonly CableFix[],imu:readonly ImuPoint[],elapsedMs:number,ascentAnchors:readonly LiftInterval[]=[]):LiftInterval[]{
  const out:LiftInterval[]=[];let gi=0,mi=0;let group:CableFix[][]=[];
  const finish=()=>{
-  const g=group.flat();group=[];if(g.length<90)return;
+  const g=group.flat();group=[];if(g.length<45)return;
   const start=g[0].position.elapsedMs,end=g.at(-1)!.position.elapsedMs;
-  if(end-start<90000||g.some((p,i)=>i>0&&(p.breakBefore||p.position.elapsedMs-g[i-1].position.elapsedMs>2500)))return;
+  if(end-start<45000||g.some((p,i)=>i>0&&(p.breakBefore||p.position.elapsedMs-g[i-1].position.elapsedMs>2500)))return;
   const ps=g.map(x=>x.position);
   const anchors=ps.filter(reliable);
   if(anchors.length<20)return;
@@ -24,7 +24,7 @@ export function detectValleyCables(fixes:readonly CableFix[],imu:readonly ImuPoi
   const center=(p:Position[])=>({lat:median(p.map(x=>x.latitude)),lon:median(p.map(x=>x.longitude)),z:median(p.map(x=>x.altitudeM!)),t:median(p.map(x=>x.elapsedMs))});
   const a=center(early.slice(0,7)),b=center(late.slice(-7)),scale=111195*Math.cos(a.lat*Math.PI/180);
   const dx=(b.lon-a.lon)*scale,dy=(b.lat-a.lat)*111195,span=Math.hypot(dx,dy);
-  if(span<500||span/((b.t-a.t)/1000)<2||span/((b.t-a.t)/1000)>15)return;
+  if(span<150||span/((b.t-a.t)/1000)<1.2||span/((b.t-a.t)/1000)>15)return;
   // Check coarse spatial alignment and progress only on quality-limited anchors.
   const projected=anchors.map(p=>{const x=(p.longitude-a.lon)*scale,y=(p.latitude-a.lat)*111195;return {along:(x*dx+y*dy)/span,cross:Math.abs(x*dy-y*dx)/span};});
   const sortedCross=projected.map(p=>p.cross).sort((a,b)=>a-b);
@@ -37,7 +37,11 @@ export function detectValleyCables(fixes:readonly CableFix[],imu:readonly ImuPoi
   const altitude=anchors.map(p=>p.altitudeM!);
   let min=Infinity,at=-1;
   for(let i=3;i<altitude.length-3;i++){const z=median(altitude.slice(i-3,i+4));if(z<min){min=z;at=i;}}
-  if(at<7||anchors.length-at<8||a.z-min<35||b.z-min<35)return;
+  const valley=end-start>=90000&&span>=500&&span/((b.t-a.t)/1000)>=2&&at>=7&&anchors.length-at>=8&&a.z-min>=35&&b.z-min>=35;
+  // Extend an ordinary uphill transport only from independently classified
+  // ascent anchors; a quiet straight downhill traverse alone cannot qualify.
+  const ascent=b.z-a.z>=35&&ascentAnchors.reduce((n,x)=>n+overlap(x,{start,end}),0)>=Math.max(15000,(end-start)*.35);
+  if(!valley&&!ascent)return;
   out.push({start,end});
  };
  for(let start=0;start+WIDTH<=elapsedMs;start+=WIDTH){
@@ -53,8 +57,9 @@ export function detectValleyCables(fixes:readonly CableFix[],imu:readonly ImuPoi
    m.length>=140&&m[0].t-start<=500&&end-m.at(-1)!.t<=500&&
    !m.some((p,i)=>i>0&&(p.t-m[i-1].t>500||p.t<=m[i-1].t))&&m.every(p=>[p.yaw,p.horizontal,p.meanG??p.g].every(Number.isFinite));
   if(!usable){finish();continue;}
+  const nearAscent=ascentAnchors.some(a=>a.start<=end+20000&&a.end>=start-20000);
   const speed=median(v),mad=median(v.map(x=>Math.abs(x-speed))),dev=m.map(p=>Math.abs((p.meanG??p.g)-1)).sort((a,b)=>a-b);
-  if(speed<2.5||speed>14||mad>1.8||v.filter(x=>x>=2&&x<=16).length<v.length*.85||
+  if(speed<(nearAscent?1.5:2.5)||speed>14||mad>1.8||v.filter(x=>x>=(nearAscent?1.2:2)&&x<=16).length<v.length*.85||
     rms(m.map(p=>p.yaw))>15||rms(m.map(p=>p.horizontal))>1.1||dev[Math.floor(dev.length*.9)]>.12){finish();continue;}
   const previous=group.at(-1)?.at(-1);
   if(previous&&(g[0].breakBefore||g[0].position.elapsedMs-previous.position.elapsedMs>2500))finish();

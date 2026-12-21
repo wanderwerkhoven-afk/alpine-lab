@@ -11,7 +11,7 @@ import type {Sample,Motion,Position,Session} from '../sensors/types.ts';
 import {segmentDistance,finite,haversine} from '../physics/metrics.ts';
 import {gpsQuality,lowPass} from '../physics/pocket.ts';
 export type PlotPoint={t:number;y:number;breakBefore?:boolean;fixTimestampMs?:number};
-export type RoutePoint={lat:number;lon:number;elapsedMs?:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;cableTransit?:boolean;stationary?:boolean;stationConnector?:boolean;gpsAccuracyM?:number;reportedSpeedMps?:number|null;strongMotion?:boolean;activity?:'lift'|'ski'};
+export type RoutePoint={lat:number;lon:number;elapsedMs?:number;breakBefore?:boolean;estimatedBefore?:boolean;liftGapCandidate?:boolean;cableTransit?:boolean;mapLiftContinuation?:boolean;stationary?:boolean;stationConnector?:boolean;gpsAccuracyM?:number;reportedSpeedMps?:number|null;strongMotion?:boolean;activity?:'lift'|'ski'};
 export type Analysis={activityModel?:ActivityModelAnalysis;activity:ActivityDuration;restReferences:RestReference[];count:number;motionCount:number;gpsAccepted:number;gpsRejected:number;distanceM:number|null;descentM:number|null;speedMax:number|null;gMax:number|null;elapsedMs:number;pausedMs:number|null;pauseIntervals:{start:number;end:number;open?:boolean}[];speed:PlotPoint[];distanceTrend:PlotPoint[];descentEvents:PlotPoint[];speedSources:Record<SpeedSource,number>;altitude:PlotPoint[];load:PlotPoint[];filteredLoad:PlotPoint[];pauseReasons:{t:number;reason:string}[];route:RoutePoint[];runAnalysis:RunAnalysis;turnAnalysis:ReturnType<typeof detectGpsTurns>;imuTurns:ImuTurnAnalysis};
 export type AnalysisSample=Sample|(Pick<Motion,"kind"|"elapsedMs"|"gLoad"|"phase">)|{kind:"imu-bin";elapsedMs:number;imu:ImuPoint};
 const MAX_TERMINAL_PAUSE_MS=10*60*1000;
@@ -160,8 +160,10 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
  else{if(session.status==='stopped')runs.finish(a.elapsedMs);else runs.gap();a.runAnalysis=runs.result();}
  const lastImu=binner.flush();if(lastImu)imuPoints.push(lastImu);
  imuPoints.sort((a,b)=>a.t-b.t);
- const cables=detectValleyCables(cableFixes,imuPoints,a.elapsedMs);
- if(cables.length){
+ const baselineActivity=activityDuration(activityFixes,a.elapsedMs,a.runAnalysis.runs);
+ const cables=detectValleyCables(cableFixes,imuPoints,a.elapsedMs,baselineActivity.liftIntervals);
+ const addsLift=cables.some(c=>baselineActivity.liftIntervals.reduce((n,x)=>n+Math.max(0,Math.min(x.end,c.end)-Math.max(x.start,c.start)),0)<c.end-c.start-1000);
+ if(addsLift){
   // Replay the run state machine, closing real descents before a qualified
   // cable and excluding its valley dip from the ski-run candidate.
   const wasEvaluable=a.runAnalysis.count!==null;
@@ -182,7 +184,7 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
   else{if(session.status==='stopped')runs.finish(a.elapsedMs);else runs.gap();a.runAnalysis=runs.result();}
   if(wasEvaluable&&a.runAnalysis.count===null)a.runAnalysis={...a.runAnalysis,count:a.runAnalysis.runs.length};
  }
- a.activity=recoverSkiActivity(applyValleyCables(activityDuration(activityFixes,a.elapsedMs,a.runAnalysis.runs),cables,a.elapsedMs),recoveryFixes,imuPoints);
+ a.activity=recoverSkiActivity(applyValleyCables(addsLift?activityDuration(activityFixes,a.elapsedMs,a.runAnalysis.runs):baselineActivity,cables,a.elapsedMs),recoveryFixes,imuPoints);
  if(session.status==='stopped'||session.status==='interrupted')a.activityModel=predictActivityWindows(extractActivityWindows(recoveryFixes,imuPoints,a.elapsedMs,a.pauseIntervals,a.activity));
  a.runAnalysis=mergePausedRuns(recoverSkiRuns(a.runAnalysis,a.activity,recoveryFixes,imuPoints),a.activity,recoveryFixes,a.pauseIntervals);
  for(const kind of ['lift','ski'] as const){
@@ -203,6 +205,21 @@ export function analyzeSession(session:Session,samples:AnalysisSample[],totalCou
   if(cables.some(c=>start>=c.start&&end<=c.end)){
    a.route[i].activity='lift';a.route[i].cableTransit=true;
   }
+ }
+ // The last GPS fix at a station can precede departure by many seconds,
+ // or arrive only after alighting. Permit a MAP-ONLY station extension
+ // with continuous quiet IMU and no recording boundary. The OSM matcher
+ // still needs an observed endpoint near the actual mapped terminal.
+ for(let i=1;i<a.route.length;i++){
+  const p=a.route[i],start=routeTimes[i-1],end=routeTimes[i];
+  if(p.activity==='ski'||p.cableTransit||end-start<=0||end-start>120000||
+     !cables.some(c=>(start<c.start&&c.start<=end&&end<=c.end)||(c.start<=start&&start<=c.end&&c.end<end)))continue;
+  if(runEvents.some(e=>'label' in e&&e.t>start&&e.t<=end&&(['pause','resume','page_hidden','page_visible','recording_recovered','stop','start'].includes(e.label)||e.label.startsWith('gps_error_'))))continue;
+  const bins=imuPoints.filter(p=>p.t>=start&&p.t<=end);
+  if(bins.length<(end-start)/80||!bins.length||bins[0].t-start>500||end-bins.at(-1)!.t>500||
+     bins.some((p,j)=>j>0&&p.t-bins[j-1].t>500))continue;
+  const rms=(f:(p:ImuPoint)=>number)=>Math.sqrt(bins.reduce((n,p)=>n+f(p)**2,0)/bins.length);
+  if(rms(p=>p.yaw)<=15&&rms(p=>p.horizontal)<=1.1)p.mapLiftContinuation=true;
  }
  // Carry the map color through brief joins between classified ski edges.
  // These joins contribute no additional ski time or measured distance.
