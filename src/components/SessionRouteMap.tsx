@@ -199,7 +199,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
   </dialog>
   {showMap&&status==='loading'&&<p className="hint" role="status">Kaart laden…</p>}
   {failed&&<p className="hint" role="status">Kaartachtergrond niet beschikbaar. Je GPS-route staat op het raster.</p>}
-  {!live&&points.length>0&&<div className="session-route-legend" aria-label="Routekleuren">
+  {points.length>0&&<div className="session-route-legend" aria-label="Routekleuren">
    {([['lift','Lift'],['ski','Skiën'],['unknown','Niet ingedeeld']] as const).map(([kind,label])=><span key={kind}><i style={{background:routeColors[kind]}}/>{label}</span>)}
    {markers.length>0&&<span><i className="route-stop-legend"/>{['Stilstand',...(markers.some(p=>p.kind==='pause')?['pauze']:[]),...(markers.some(p=>p.kind==='station')?['liftstation']:[])].join(' / ')}</span>}
   </div>}

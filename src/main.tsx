@@ -162,7 +162,7 @@ function App(){
      <Metric name="G-belasting" value={fmt(s.motion?.filteredG)} unit="g"/>
     </div>
    </section>
-   <section className="panel"><h2>GPS-route tot nu toe</h2><SessionRouteMap live points={s.liveRoute} stillIntervals={noLiveStops} fallback={<Route points={s.liveRoute}/>}/></section>
+   <section className="panel"><h2>GPS-route tot nu toe</h2><SessionRouteMap live points={s.liveRoute} stillIntervals={noLiveStops} fallback={<Route points={s.liveRoute} showActivity/>}/></section>
   </section>:selected?<SessionAnalysis key={selected.id+selected.status} session={selected} close={()=>selectedCurrentPause?navigate(s.session?.pocket?'tracker':'live'):setSelected(null)} resume={selectedCurrentPause?resumePaused:selectedRecoveredPause?resumeInterrupted:undefined} exportPreview={selectedCurrentPause||selectedRecoveredPause?()=>void exportSession(selected,'csv'):undefined} busy={busy} weatherEnabled={!inSession}/>:<section className="session-library">
    <div className="section-title"><h2 className="page-title">Lokale sessies</h2><button disabled={busy} onClick={()=>void refresh()}>Vernieuwen</button></div>
    {!history.length&&<p className="panel empty">Nog geen sessies. Start je eerste meting.</p>}
