@@ -1,6 +1,6 @@
 import type {RoutePoint} from '../analytics/session.ts';
 
-export const routeColors={lift:'#63a924',ski:'#2580c3',unknown:'#7d8b99'} as const;
+export const routeColors={lift:'#cafa45',ski:'#2580c3',unknown:'#7d8b99'} as const;
 
 function straightLiftGap(points:readonly RoutePoint[],i:number,end=i){
  const before=points[i-1],after=points[end+1];
