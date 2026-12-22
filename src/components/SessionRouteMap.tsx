@@ -11,7 +11,23 @@ import type {LiftInterval} from '../analytics/activity.ts';
 import type {TurnFocus} from '../visualization/turnFocus.ts';
 import type {RoutePoint} from '../analytics/session.ts';
 
-export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,fallback,focus,onFocusClose}:{points:RoutePoint[];stillIntervals:LiftInterval[];pauseIntervals?: (LiftInterval&{open?:boolean})[];fallback:ReactNode;focus?:TurnFocus|null;onFocusClose?:()=>void}){
+function routeFeatures(paths:ReturnType<typeof liftDisplayPaths>){
+ const data:FeatureCollection<LineString,{color:string;estimated:boolean}>={type:'FeatureCollection',features:paths.flatMap(path=>{
+     const line=path.kind==='ski'?smoothSkiPath(path.points):path.points;
+     const coords=line.map(({lat,lon})=>[lon,lat]);
+     if(coords.length<2)return [];
+     const geometry:LineString={type:'LineString',coordinates:coords};
+     return [{type:'Feature',geometry,properties:{color:routeColors[path.kind],estimated:!!path.estimated}}];
+    })};
+ return data;
+}
+
+function livePosition(points:readonly RoutePoint[]):FeatureCollection<Point>{
+ const last=points.at(-1);
+ return {type:'FeatureCollection',features:last?[{type:'Feature',geometry:{type:'Point',coordinates:[last.lon,last.lat]},properties:{}}]:[]};
+}
+
+export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,fallback,focus,onFocusClose,live=false}:{points:RoutePoint[];stillIntervals:LiftInterval[];pauseIntervals?: (LiftInterval&{open?:boolean})[];fallback:ReactNode;focus?:TurnFocus|null;onFocusClose?:()=>void;live?:boolean}){
  const {points,markers}=useMemo(()=>collapseStationaryRoute(rawPoints,stillIntervals,pauseIntervals),[rawPoints,stillIntervals,pauseIntervals]);
  const container=useRef<HTMLDivElement>(null);
  const viewport=useRef<HTMLDialogElement>(null);
@@ -34,6 +50,18 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
  const nextView=!showMap?'map':view==='map'?'winter':'grid';
  const nextLabel={map:'Gewone kaart tonen',winter:'Winterkaart tonen',grid:'Raster tonen'}[nextView];
  const mapRef=useRef<RouteMap|null>(null);
+ const latestPoints=useRef(points);
+ const hasPoints=points.length>0;
+ const stablePoints=live?null:points,stableMarkers=live?null:markers,stableRawPoints=live?null:rawPoints;
+ const updateLiveRoute=()=>{
+  const map=mapRef.current;
+  map?.getSource<GeoJSONSource>('route')?.setData(routeFeatures(liftDisplayPaths(latestPoints.current,[])));
+  map?.getSource<GeoJSONSource>('live-position')?.setData(livePosition(latestPoints.current));
+ };
+ useEffect(()=>{
+  latestPoints.current=points;
+  if(live&&mapRef.current?.getLayer('route-color'))updateLiveRoute();
+ },[live,points]);
  const winterRef=useRef(false);
  useEffect(()=>{
   winterRef.current=view==='winter';
@@ -42,7 +70,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
  },[view]);
 
  useEffect(()=>{
-  if(!showMap||!points.length)return;
+  if(!showMap||!hasPoints)return;
   const host=container.current;
   if(!host)return;
   let disposed=false;
@@ -53,7 +81,8 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
   const observer=new ResizeObserver(()=>map?.resize());
   void import('maplibre-gl').then(M=>{
    if(disposed)return;
-   const coordinates=points.map(({lat,lon}):[number,number]=>[lon,lat]);
+   const startingPoints=live?latestPoints.current:points;
+   const coordinates=startingPoints.map(({lat,lon}):[number,number]=>[lon,lat]);
    const bounds=new M.LngLatBounds(coordinates[0],coordinates[0]);
    for(const coordinate of coordinates)bounds.extend(coordinate);
    const focusBounds=focus?new M.LngLatBounds([focus.center.lon,focus.center.lat],[focus.center.lon,focus.center.lat]):null;
@@ -63,13 +92,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    const stops=(shown:typeof markers):FeatureCollection<Point,{duration:string;label:string}>=>({type:'FeatureCollection',features:shown.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:(p.kind==='station'?'≈ ':'')+stopDuration(p.durationMs??p.end-p.start),label:p.kind==='pause'?'Pauze':p.kind==='station'?'Liftstation':'Stilstand'}}))});
    const routes=(ways:readonly LiftWay[])=>{
     const paths=liftDisplayPaths(points,ways);
-    const data:FeatureCollection<LineString,{color:string;estimated:boolean}>={type:'FeatureCollection',features:paths.flatMap(path=>{
-     const line=path.kind==='ski'?smoothSkiPath(path.points):path.points;
-     const coords=line.map(({lat,lon})=>[lon,lat]);
-     if(coords.length<2)return [];
-     const geometry:LineString={type:'LineString',coordinates:coords};
-     return [{type:'Feature',geometry,properties:{color:routeColors[path.kind],estimated:!!path.estimated}}];
-    })};
+    const data=routeFeatures(paths);
     return {data,stops:stops(withoutInLiftStops(markers,rawPoints,paths.filter(p=>p.matched))),matched:paths.some(path=>path.matched),inferredMs:paths.reduce((sum,p)=>sum+(p.inferredMs??0),0)};
    };
    map=new M.Map({
@@ -79,7 +102,8 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
     style:{version:8,sources:{
      osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,
       attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
-     route:{type:'geojson',data:routes([]).data,tolerance:.12},
+     route:{type:'geojson',data:live?routeFeatures(liftDisplayPaths(startingPoints,[])):routes([]).data,tolerance:.12},
+     'live-position':{type:'geojson',data:livePosition(live?startingPoints:[])},
      stops:{type:'geojson',data:stops(markers)},
      'turn-line':{type:'geojson',data:turnLine},'turn-marker':{type:'geojson',data:turnMark},
     },layers:[
@@ -90,6 +114,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
      {id:'station-route-color',type:'line',source:'route',filter:['==',['get','estimated'],true],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['get','color'],'line-width':3.5,'line-dasharray':[2,2]}},
      {id:'stop-hit',type:'circle',source:'stops',paint:{'circle-radius':14,'circle-opacity':0}},
      {id:'stop-markers',type:'circle',source:'stops',paint:{'circle-radius':4.5,'circle-color':'#7d8b99','circle-stroke-width':1.5,'circle-stroke-color':'#fff'}},
+     {id:'live-position',type:'circle',source:'live-position',paint:{'circle-radius':6,'circle-color':'#2580c3','circle-stroke-width':2,'circle-stroke-color':'#fff'}},
      {id:'turn-line-outline',type:'line',source:'turn-line',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#18252c','line-width':12}},
      {id:'turn-line-color',type:'line',source:'turn-line',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#ffae42','line-width':7}},
      {id:'turn-marker',type:'circle',source:'turn-marker',paint:{'circle-radius':8,'circle-color':'#ffae42','circle-stroke-color':'#18252c','circle-stroke-width':2.5}},
@@ -123,6 +148,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    map.once('load',()=>{
     if(disposed||!map)return;
     map.setPaintProperty('basemap','raster-saturation',winterRef.current?-1:0);
+    if(live){updateLiveRoute();return;}
     if(!points.some(point=>point.activity==='lift'||point.backgroundLiftFromMs!==undefined))return;
     setLiftStatus('loading');
     void loadOsmLifts(points).then(ways=>{
@@ -147,7 +173,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    stopPopup?.remove();
    map?.remove();
   };
- },[showMap,points,markers,rawPoints,focus]);
+ },[showMap,hasPoints,stablePoints,stableMarkers,stableRawPoints,focus,live]);
  return <>
   <dialog ref={viewport} className="session-route-viewport" aria-label={focus?'Bocht '+focus.number+' op de kaart':'GPS-route'}
    role={expanded?'dialog':'region'} onClose={()=>{setExpanded(false);if(focus){setView(priorView.current);setStatus('loading');onFocusClose?.();}}}>
@@ -173,7 +199,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
   </dialog>
   {showMap&&status==='loading'&&<p className="hint" role="status">Kaart laden…</p>}
   {failed&&<p className="hint" role="status">Kaartachtergrond niet beschikbaar. Je GPS-route staat op het raster.</p>}
-  {points.length>0&&<div className="session-route-legend" aria-label="Routekleuren">
+  {!live&&points.length>0&&<div className="session-route-legend" aria-label="Routekleuren">
    {([['lift','Lift'],['ski','Skiën'],['unknown','Niet ingedeeld']] as const).map(([kind,label])=><span key={kind}><i style={{background:routeColors[kind]}}/>{label}</span>)}
    {markers.length>0&&<span><i className="route-stop-legend"/>{['Stilstand',...(markers.some(p=>p.kind==='pause')?['pauze']:[]),...(markers.some(p=>p.kind==='station')?['liftstation']:[])].join(' / ')}</span>}
   </div>}
