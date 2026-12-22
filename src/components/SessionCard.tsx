@@ -6,6 +6,7 @@ import {Route} from './SessionAnalysis.tsx';
 type Props={
  session:Session;
  summary?:SessionSummary;
+ liveMetrics?:Pick<SessionSummary,'distanceM'|'descentM'|'speedMax'>;
  failed?:boolean;
  busy:boolean;
  current:boolean;
@@ -20,7 +21,7 @@ function reading(value:number|null|undefined,digits:number){
  return value==null?'—':value.toLocaleString('nl-NL',{maximumFractionDigits:digits});
 }
 
-export function SessionCard({session,busy,current,recording,onOpen,onExport,onRemove,onRename,summary:analysis,failed=false}:Props){
+export function SessionCard({session,busy,current,recording,onOpen,onExport,onRemove,onRename,summary:analysis,liveMetrics,failed=false}:Props){
  const [draft,setDraft]=useState<string|null>(null);
  const {gpsEnabled,status,startedAt}=session;
 
@@ -28,15 +29,16 @@ export function SessionCard({session,busy,current,recording,onOpen,onExport,onRe
  const heading=date.toLocaleDateString('nl-NL',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
  const start=date.toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'});
  const state=current?(status==='paused'?'Gepauzeerd':'Opname actief'):status==='stopped'?'Afgerond':'Onderbroken';
+ const values=liveMetrics??analysis;
  const metrics=[
-  {label:'Daling',value:analysis?.descentM,unit:'m',digits:0},
-  {label:'Afstand',value:analysis?.distanceM==null?null:analysis.distanceM/1000,unit:'km',digits:1},
-  {label:'Topsnelheid',value:analysis?.speedMax,unit:'km/h',digits:1},
+  {label:'Daling',value:values?.descentM,unit:'m',digits:0},
+  {label:'Afstand',value:values?.distanceM==null?null:values.distanceM/1000,unit:'km',digits:1},
+  {label:'Topsnelheid',value:values?.speedMax,unit:'km/h',digits:1},
  ];
  return <article className="session-card">
-  <button type="button" className="session-card-open" disabled={busy||recording} onClick={onOpen} aria-label={'Open analyse van '+(session.name?session.name+' · ':'')+heading+' om '+start}>
+  <button type="button" className="session-card-open" disabled={busy} onClick={onOpen} aria-label={(recording?'Open live tussenstand van ':'Open analyse van ')+(session.name?session.name+' · ':'')+heading+' om '+start}>
    <span className="session-card-preview">
-    {!current&&analysis?.route.length?<Route points={analysis.route} compact/>:<span>{current?'Sessie loopt':failed?'Route niet geladen':gpsEnabled&&!analysis?(status==='stopped'||status==='interrupted'?'Eenmalig berekenen…':'Niet afgerond'):'Geen GPS-route'}</span>}
+    {!current&&analysis?.route.length?<Route points={analysis.route} compact/>:<span>{current?(recording?'Live tussenstand':'Sessie loopt'):failed?'Route niet geladen':gpsEnabled&&!analysis?(status==='stopped'||status==='interrupted'?'Eenmalig berekenen…':'Niet afgerond'):'Geen GPS-route'}</span>}
    </span>
    <span className="session-card-copy">
     <strong>{session.name||heading}</strong>

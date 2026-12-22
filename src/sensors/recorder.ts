@@ -1,3 +1,4 @@
+import type {RoutePoint} from '../analytics/session.ts';
 import {PocketCalibration,type PocketPhase,type CalibrationProgress} from '../physics/pocketCalibration.ts';
 import {DynamicCalibration,DYNAMIC_MARKER} from '../physics/dynamicCalibration.ts';
 import type {Calibration} from './types.ts';
@@ -11,12 +12,12 @@ import {appendSamples,saveSession,lastSampleFor,getSessionAnalysis,captureSessio
 
 type PermissionConstructor={requestPermission?:()=>Promise<string>};
 export type Snapshot={
- session:Session|null; motion:Motion|null; orientation:Orientation|null; gps:Position|null;
+ session:Session|null; motion:Motion|null; orientation:Orientation|null; gps:Position|null; liveRoute:RoutePoint[]; speedMax:number|null;
  statuses:{motion:SensorStatus;orientation:SensorStatus;gps:SensorStatus};count:number;gMax:number|null;
  rate:number|null;distanceM:number;distanceSegments:number;descentM:number;descentSegments:number;altitudeBaseline:number|null;gHistory:{t:number;y:number}[];
  elapsedMs:number;gaps:number;pending:number;error:string|null;hidden:boolean; filteredMax:number|null; trackingMax:number|null; pocketPhase:'idle'|PocketPhase; phaseRemaining:number;calibrationReason:string|null; wake:'off'|'active'|'unavailable'|'released'; gpsSeen:number; gpsRejected:number; gpsLastIssue:string|null; gpsAgeMs:number|null;velocity:SpeedReading|null;runCount:number|null; dynamicCalibrationCount:number; recovered:boolean;preparingAnalysis:boolean;
 };
-const initial=():Snapshot=>({session:null,motion:null,orientation:null,gps:null,statuses:{motion:'idle',orientation:'idle',gps:'idle'},count:0,gMax:null,rate:null,distanceM:0,distanceSegments:0,descentM:0,descentSegments:0,altitudeBaseline:null,gHistory:[],elapsedMs:0,gaps:0,pending:0,error:null,hidden:document.hidden,filteredMax:null,trackingMax:null,pocketPhase:'idle',phaseRemaining:0,calibrationReason:null,wake:'off',gpsSeen:0,gpsRejected:0,gpsLastIssue:null,gpsAgeMs:null,velocity:null,runCount:null,dynamicCalibrationCount:0,recovered:false,preparingAnalysis:false});
+const initial=():Snapshot=>({session:null,motion:null,orientation:null,gps:null,liveRoute:[],speedMax:null,statuses:{motion:'idle',orientation:'idle',gps:'idle'},count:0,gMax:null,rate:null,distanceM:0,distanceSegments:0,descentM:0,descentSegments:0,altitudeBaseline:null,gHistory:[],elapsedMs:0,gaps:0,pending:0,error:null,hidden:document.hidden,filteredMax:null,trackingMax:null,pocketPhase:'idle',phaseRemaining:0,calibrationReason:null,wake:'off',gpsSeen:0,gpsRejected:0,gpsLastIssue:null,gpsAgeMs:null,velocity:null,runCount:null,dynamicCalibrationCount:0,recovered:false,preparingAnalysis:false});
 const vec=(v:DeviceMotionEventAcceleration|null):Vec=>({x:finite(v?.x),y:finite(v?.y),z:finite(v?.z)});
 const permission=(ctor:PermissionConstructor|undefined):Promise<SensorStatus>=>{
  if(!ctor)return Promise.resolve('unavailable');
@@ -27,7 +28,7 @@ export class Recorder{
  state=initial();private dynamicCalibration=new DynamicCalibration();private velocity=new VelocityEngine();private runs=new RunDetector();private buffer:Sample[]=[];private queue:Promise<void>=Promise.resolve();private listeners=new Set<()=>void>();private monoStart=0;private lastMotion:number|null=null;private rates:number[]=[];private lastGps:Position|null=null;private watch:number|null=null;private timer:number|null=null;private busy=false;private prevEmit=0;private calibration: PocketCalibration|null=null;private calibrationAudio:AudioContext|null=null;private filtered:number|null=null;private lastFix:number|null=null;private wakeLock:WakeLockSentinel|null=null;private wakeWanted=false;private wakeRequest=0;private wakePending=false;private wakeAttempt=-Infinity;private autoRecovery=false;
  subscribe=(f:()=>void)=>{this.listeners.add(f);return()=>{this.listeners.delete(f);};};
  getSnapshot=()=>this.state;
- private emit(force=false){if(!force&&performance.now()-this.prevEmit<160)return;this.prevEmit=performance.now();this.state={...this.state,elapsedMs:this.state.session?(this.state.session.endedAt!==null?Math.max(0,this.state.session.endedAt-this.state.session.startedAt):Math.max(0,performance.now()-this.monoStart)):0,pending:this.buffer.length,runCount:this.runs.count,velocity:this.velocity.current(this.state.session?.endedAt??Date.now()),gpsAgeMs:this.state.gps?((this.state.session?.endedAt??Date.now())-this.state.gps.fixTimestampMs):null};for(const f of this.listeners)f();}
+ private emit(force=false){if(!force&&performance.now()-this.prevEmit<160)return;this.prevEmit=performance.now();this.state={...this.state,elapsedMs:this.state.session?(this.state.session.endedAt!==null?Math.max(0,this.state.session.endedAt-this.state.session.startedAt):Math.max(0,performance.now()-this.monoStart)):0,pending:this.buffer.length,runCount:this.runs.count,speedMax:this.velocity.peakMps===null?null:this.velocity.peakMps*3.6,velocity:this.velocity.current(this.state.session?.endedAt??Date.now()),gpsAgeMs:this.state.gps?((this.state.session?.endedAt??Date.now())-this.state.gps.fixTimestampMs):null};for(const f of this.listeners)f();}
  private active(){return this.state.session?.status==='recording'&&!this.busy;}
  private base(){return {sessionId:this.state.session!.id,timestampMs:Date.now(),elapsedMs:performance.now()-this.monoStart};}
  private push(s:Sample){this.buffer.push(s);this.state.count++;if(this.buffer.length>=10000){this.state.error='Opslagbuffer vol. Opname gepauzeerd; probeer lokaal op te slaan.';void this.pause();}this.emit();}
@@ -171,6 +172,7 @@ export class Recorder{
    if(this.state.altitudeBaseline!==null && d!==null){const drop=this.state.altitudeBaseline-s.altitudeM;if(Math.abs(drop)>=5){this.state.descentM+=Math.max(0,drop);this.state.descentSegments++;this.state.altitudeBaseline=s.altitudeM;}}
    else this.state.altitudeBaseline=s.altitudeM;
   }else this.state.altitudeBaseline=null;
+  this.state.liveRoute=[...this.state.liveRoute.slice(-899),{lat:s.latitude,lon:s.longitude,breakBefore:d===null}];
   this.lastGps=s;this.state.gps=s;if(this.state.statuses.gps!=='active')this.status('gps','active');this.push(s);
  };
  private onVisibility=()=>this.visibility(document.hidden);

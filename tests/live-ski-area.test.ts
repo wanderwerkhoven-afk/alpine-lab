@@ -12,3 +12,6 @@ test('ambiguous and remote fixes do not get a resort label',()=>{
  assert.equal(liveSkiArea(47.29443,13.39909,500),undefined);
  assert.equal(liveSkiArea(52.37,4.90,20),undefined);
 });
+test('the Preunegg Jet entrance is recognized as Reiteralm',()=>{
+ assert.equal(liveSkiArea(47.374722,13.613561,25),'Reiteralm');
+});

@@ -2,6 +2,8 @@ import {haversine} from '../physics/metrics.ts';
 import {AREAS} from './weather.ts';
 
 const anchors = [
+ // Preunegg Jet valley station is an access point for Reiteralm.
+ {name:'Reiteralm',latitude:47.374722,longitude:13.613561,radiusM:4000},
  ...AREAS.map(({name,lat,lon})=>({name,latitude:lat,longitude:lon,radiusM:3000})),
  // The two Flachauwinkl valley entrances serve different ski areas.
  {name:'Shuttleberg Flachauwinkl–Kleinarl',latitude:47.29691,longitude:13.39209,radiusM:2400},

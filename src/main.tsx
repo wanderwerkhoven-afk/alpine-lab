@@ -9,7 +9,7 @@ import type {Session,SensorStatus} from './sensors/types.ts';
 import {WeatherDashboard} from './components/Weather.tsx';
 import {LiveAreaTile} from './components/LiveAreaTile.tsx';
 import {getSelectedArea,saveSelectedArea,type WeatherArea,type WeatherLevel} from './weather/weather.ts';
-import {SessionAnalysis} from './components/SessionAnalysis.tsx';
+import {Route,SessionAnalysis} from './components/SessionAnalysis.tsx';
 import {HoldButton} from './components/HoldButton.tsx';
 import {POCKET_UNLOCK_MS,POCKET_CONFIRM_MS,POCKET_CONFIRM_WINDOW_MS,POCKET_RELOCK_MS} from './interaction/holdGesture.ts';
 import {AppErrorBoundary} from './components/AppErrorBoundary.tsx';
@@ -45,6 +45,7 @@ function App(){
  const [loaded,setLoaded]=useState(false);const [selected,setSelected]=useState<Session|null>(null);
  const [shield,setShield]=useState(false),[armed,setArmed]=useState(false);const pocket=page==='tracker';
  const active=s.session?.status==='recording',paused=s.session?.status==='paused',inSession=active||paused;
+ const selectedLive=!!selected&&active&&selected.id===s.session?.id;
  const interrupted=history.find(item=>recoverable(item)&&item.id!==s.session?.id);
  const phaseText=s.pocketPhase==='placement'?'Plaats je telefoon rechtop in je rechterbroekzak, scherm naar je been.':s.pocketPhase==='waiting'?(s.calibrationReason??'Wacht op stabiele plaatsing. Sta stil.') :s.pocketPhase==='calibration'?'Blijf stil en ontspannen rechtop staan.':s.pocketPhase==='tracking'?'Rustreferentie vastgelegd. Automatische herkalibratie '+(s.session?.gpsEnabled?'bij gedetecteerde stilstand.':'vereist GPS.'):s.pocketPhase==='failed'?(s.calibrationReason??'Ruwe opname actief; rustreferentie ontbreekt.'):'';
  const wakeText=s.wake==='active'?'Scherm actief gehouden':s.wake==='unavailable'?'Scherm kan automatisch vergrendelen':s.wake==='released'?'Schermbeveiliging onderbroken':'Scherm actief houden niet bevestigd';
@@ -76,9 +77,9 @@ function App(){
   const relock=()=>{setArmed(false);setShield(true);};
   const onVisibility=()=>{if(document.hidden)relock();};
   document.addEventListener('visibilitychange',onVisibility);window.addEventListener('pagehide',relock);
-  const timeout=shield?undefined:window.setTimeout(relock,POCKET_RELOCK_MS);
+  const timeout=shield||selectedLive&&page==='history'?undefined:window.setTimeout(relock,POCKET_RELOCK_MS);
   return()=>{document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',relock);if(timeout!==undefined)window.clearTimeout(timeout);};
- },[active,s.session?.pocket,shield]);
+ },[active,s.session?.pocket,shield,selectedLive,page]);
  useEffect(()=>{if(!shield||!active)return;const previous=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=previous};},[shield,active]);
  const perform=async(fn:()=>Promise<unknown>|undefined)=>{setBusy(true);setError('');try{await fn();await refresh();return true}catch(e){setError(String(e));return false}finally{setBusy(false);}};
  const exportSession=(item:Session,format:'csv'|'json')=>perform(async()=>{
@@ -91,9 +92,9 @@ function App(){
   setExporting({session:item,format});setSelected(null);setPage('history');window.scrollTo(0,0);
  });
  const openSession=(item:Session)=>{
-  if(busy||item.id===s.session?.id&&active)return;
+  if(busy)return;
   const show=()=>{setExporting(null);setSelected(item);setPage('history');window.scrollTo(0,0)};
-  if(item.id===s.session?.id&&(paused||s.pending>0)){void perform(async()=>{await recorder.flush();show()});return;}
+  if(item.id===s.session?.id&&!active&&(paused||s.pending>0)){void perform(async()=>{await recorder.flush();show()});return;}
   show();
  };
  const navigate=(next:typeof page)=>{setExporting(null);setSelected(null);setPage(next);if(next==='tracker')setMotion(true);if(next==='history'||next==='routes'||next==='home')void refresh();window.scrollTo(0,0)};
@@ -121,7 +122,8 @@ function App(){
   {(error||s.error)&&<div className="notice err" role="alert">{error||s.error}{s.pending>0&&<button onClick={()=>void perform(()=>recorder.flush())}>Opslag opnieuw proberen</button>}</div>}
   {!inSession&&interrupted&&selected?.id!==interrupted.id&&<section className="panel recovery-card"><h2>{interrupted.status==='paused'?'Gepauzeerde sessie':'Opname herstellen'}</h2><p>{interrupted.status==='paused'?'Je meting is nog gepauzeerd. Bekijk de tussenstand of hervat dezelfde sessie.':'De vorige sessie is onderbroken. Lokaal opgeslagen data blijft behouden. Hervat dezelfde sessie of sluit haar af.'}</p><div className="actions"><button className="primary" disabled={busy} onClick={resumeInterrupted}>Hervat opname</button>{interrupted.status==='paused'&&<><button disabled={busy} onClick={()=>openSession(interrupted)}>Bekijk tussenstand</button><button disabled={busy} onClick={()=>void exportSession(interrupted,'csv')}>CSV exporteren</button></>}<button disabled={busy} onClick={()=>void perform(()=>closeInterrupted(interrupted))}>Bewaar als onderbroken</button></div></section>}
   {exporting?<SessionExport key={exporting.session.id+exporting.format} session={exporting.session} format={exporting.format} close={()=>{if(exporting.session.status==='paused'&&paused&&exporting.session.id===s.session?.id)navigate(s.session?.pocket?'tracker':'live');else setExporting(null);}}/>:page==='home'?<><section className="intro-home"><p className="eyebrow">Jouw ski performance</p><h2 className="page-title">Klaar voor de berg?</h2><p>Meet, ontdek en analyseer je eigen ski-data.</p></section>{paused&&s.session&&<section className="panel pause-preview-card"><h2>Opname gepauzeerd</h2>{s.session.pauseElapsedMs!==undefined&&<PauseReason key={s.session.pauseElapsedMs} session={s.session} busy={busy} onSave={reason=>void perform(()=>recorder.setPauseReason(reason))}/>}<button className="primary full" disabled={busy} onClick={()=>openSession(s.session!)}>Bekijk tussenstand ↗</button><button className="secondary full" disabled={busy} onClick={()=>void exportSession(s.session!,'csv')}>CSV exporteren</button></section>}<div className="home-grid"><section className="panel hero-home start-area-tile">
-    <LiveAreaTile area={skiArea} allowLocation={!inSession}/>
+    <LiveAreaTile area={skiArea} allowLocation={!inSession} recordingFix={inSession?(s.gpsAgeMs!==null&&s.gpsAgeMs<=15000?s.gps:null):undefined}/>
+    {active&&s.session&&<button className="secondary full" disabled={busy} onClick={()=>openSession(s.session!)}>Bekijk live tussenstand ↗</button>}
     <button className="primary full" onClick={startPocket} disabled={!loaded||busy||(!inSession&&!!interrupted)}>{inSession?'◉ Naar actieve opname':'◉ Start opname'}</button>
     <p className="hint">Start stilstaand en steek je telefoon daarna in je rechterbroekzak.</p>
    </section><section className="panel season-card"><div className="section-title"><h2>Jouw sessies</h2><button className="text-button" onClick={()=>navigate('history')}>Analyse ↗</button></div><div className="hero-value">{finished.length} <small>afgerond</small></div><p>{history.length} lokaal opgeslagen sessies · inclusief onderbroken opnames</p></section></div><section className="panel"><div className="section-title"><h2>Laatste meetsessie</h2></div>{latest?<SessionCard key={latest.id} session={latest} summary={summaries[latest.id]} failed={summaryErrors[latest.id]} busy={busy} current={false} recording={false} onOpen={()=>openSession(latest)} onRename={name=>perform(()=>renameSession(latest.id,name))} onExport={format=>void exportSession(latest,format)} onRemove={()=>remove(latest)}/>:<p className="empty">Nog geen afgeronde sessie. Start een meting om je eigen data te zien.</p>}</section><WeatherDashboard compact area={skiArea} onAreaChange={changeSkiArea} level={weatherLevel} onLevelChange={setWeatherLevel} enabled={!inSession} onOpen={()=>navigate('weather')}/><section className="panel shortcut"><div><h2>Sensor Lab</h2><p>Live signalen, meetfrequentie en ruwe meetgegevens.</p></div><button onClick={()=>navigate('live')}>Open ↗</button></section></>:page==='weather'?<WeatherDashboard area={skiArea} onAreaChange={changeSkiArea} level={weatherLevel} onLevelChange={setWeatherLevel} enabled={!inSession} onBack={()=>navigate('home')}/>:page==='routes'?<><h2 className="page-title">Jouw routes</h2><p>Bekijk de lokale GPS-routes uit je eigen opnames. Er is nog geen pistekaart of gebiedsdatabase gekoppeld.</p><div className="panel route-list">{history.filter(i=>i.gpsEnabled&&i.status==='stopped').length===0?<p className="empty">Nog geen afgeronde opnames met GPS. Schakel GPS in bij je volgende meting.</p>:history.filter(i=>i.gpsEnabled&&i.status==='stopped').map(item=><article className="history" key={item.id}><h3>{item.name||new Date(item.startedAt).toLocaleString('nl-NL')}</h3><button onClick={()=>openSession(item)}>Bekijk route en analyse ↗</button></article>)}</div></>:page!=='history'?<>
@@ -143,11 +145,27 @@ function App(){
     <article><div><h3>GPS</h3><span className={'pill '+(s.statuses.gps==='active'?'green':'')}>{labels[s.statuses.gps]}</span></div><div className="axes"><div><span>Nauwkeurigheid</span><strong>{fmt(s.gps?.accuracyM,1)} m</strong></div><div><span>Hoogte</span><strong>{fmt(s.gps?.altitudeM,1)} m</strong></div></div><p>Fixes: {s.gpsSeen} · uitgesloten: {s.gpsRejected} · laatste geldige fix: {fmt(s.gpsAgeMs==null?null:Math.max(0,s.gpsAgeMs)/1000,1)} s geleden</p>{s.gpsLastIssue&&<p>{issues[s.gpsLastIssue]??s.gpsLastIssue}</p>}<p>Afstand en daling zijn ruwe GPS-schattingen; meetpunten met slechte nauwkeurigheid of grote gaten worden uitgesloten.</p></article>
    </div></section>
    {s.session?.status==='stopped'&&<section className="panel"><h2>{s.error||s.pending>0?'Sessie afgesloten · controleer opslag':'Sessie opgeslagen'}</h2><div className="actions"><button disabled={busy} onClick={()=>void exportSession(s.session!,'csv')}>CSV exporteren</button><button disabled={busy} onClick={()=>void exportSession(s.session!,'json')}>JSON exporteren</button></div></section>}
-  </>:selected?<SessionAnalysis key={selected.id+selected.status} session={selected} close={()=>selectedCurrentPause?navigate(s.session?.pocket?'tracker':'live'):setSelected(null)} resume={selectedCurrentPause?resumePaused:selectedRecoveredPause?resumeInterrupted:undefined} exportPreview={selectedCurrentPause||selectedRecoveredPause?()=>void exportSession(selected,'csv'):undefined} busy={busy} weatherEnabled={!inSession}/>:<section className="session-library">
+  </>:selectedLive?<section className="session-analysis">
+   <button className="text-button" onClick={()=>setSelected(null)}>← Alle sessies</button>
+   <h2 className="page-title">Live tussenstand</h2>
+   <section className="panel preview-banner">
+    <div className="section-title"><h2>Opname actief</h2><strong>{time(s.elapsedMs)}</strong></div>
+    <div className="metrics">
+     <Metric name="Snelheid" value={fmt(s.velocity?s.velocity.mps*3.6:null,1)} unit="km/h"/>
+     <Metric name="Topsnelheid" value={fmt(s.speedMax,1)} unit="km/h"/>
+     <Metric name="Afstand" value={fmt(s.distanceSegments?s.distanceM/1000:null,2)} unit="km"/>
+     <Metric name="Daling" value={fmt(s.descentSegments?s.descentM:null,0)} unit="m"/>
+     <Metric name="Afdalingen" value={fmt(s.runCount,0)}/>
+     <Metric name="G-belasting" value={fmt(s.motion?.filteredG)} unit="g"/>
+    </div>
+   </section>
+   <section className="panel"><h2>Recente GPS-route</h2><Route points={s.liveRoute}/></section>
+  </section>:selected?<SessionAnalysis key={selected.id+selected.status} session={selected} close={()=>selectedCurrentPause?navigate(s.session?.pocket?'tracker':'live'):setSelected(null)} resume={selectedCurrentPause?resumePaused:selectedRecoveredPause?resumeInterrupted:undefined} exportPreview={selectedCurrentPause||selectedRecoveredPause?()=>void exportSession(selected,'csv'):undefined} busy={busy} weatherEnabled={!inSession}/>:<section className="session-library">
    <div className="section-title"><h2 className="page-title">Lokale sessies</h2><button disabled={busy} onClick={()=>void refresh()}>Vernieuwen</button></div>
    {!history.length&&<p className="panel empty">Nog geen sessies. Start je eerste meting.</p>}
    {history.map(item=><SessionCard key={item.id} session={item} summary={summaries[item.id]} failed={summaryErrors[item.id]} busy={busy}
     current={item.id===s.session?.id&&!!inSession} recording={item.id===s.session?.id&&!!active}
+    liveMetrics={active&&item.id===s.session?.id?{distanceM:s.distanceSegments?s.distanceM:null,descentM:s.descentSegments?s.descentM:null,speedMax:s.speedMax}:undefined}
     onOpen={()=>openSession(item)} onRename={name=>perform(()=>renameSession(item.id,name))}
     onExport={format=>void exportSession(item,format)} onRemove={()=>remove(item)}/>)}
   </section>}

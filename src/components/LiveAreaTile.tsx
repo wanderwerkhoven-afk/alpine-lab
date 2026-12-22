@@ -1,9 +1,10 @@
+import type {Position} from '../sensors/types.ts';
 import {useEffect,useRef,useState} from 'react';
 import type {LatLngTuple,Map as LeafletMap} from 'leaflet';
 import {liveSkiArea} from '../weather/liveSkiArea.ts';
 import type {WeatherArea} from '../weather/weather.ts';
 
-export function LiveAreaTile({area,allowLocation}:{area:WeatherArea;allowLocation:boolean}){
+export function LiveAreaTile({area,allowLocation,recordingFix}:{area:WeatherArea;allowLocation:boolean;recordingFix?:Position|null}){
  const host=useRef<HTMLDivElement>(null);
  const mapRef=useRef<LeafletMap|null>(null);
  const latest=useRef<LatLngTuple|null>(null);
@@ -11,10 +12,10 @@ export function LiveAreaTile({area,allowLocation}:{area:WeatherArea;allowLocatio
  const [nearbyArea,setNearbyArea]=useState<string>();
  const [tilesReady,setTilesReady]=useState(false);
  const [notice,setNotice]=useState('');
- const hasPosition=allowLocation&&position!==null;
+ const hasPosition=(allowLocation||recordingFix!==undefined)&&position!==null;
 
  useEffect(()=>{
-  if(!allowLocation){setPosition(null);setNotice('');return;}
+  if(!allowLocation)return;
   if(!navigator.geolocation){setNotice('Locatie is niet beschikbaar op dit apparaat.');return;}
   let active=true;
   const id=navigator.geolocation.watchPosition(({coords})=>{
@@ -31,6 +32,15 @@ export function LiveAreaTile({area,allowLocation}:{area:WeatherArea;allowLocatio
   },{maximumAge:5000,timeout:15000});
   return()=>{active=false;navigator.geolocation.clearWatch(id);latest.current=null;};
  },[allowLocation]);
+
+ useEffect(()=>{
+  if(allowLocation)return;
+  const next:LatLngTuple|null=recordingFix?[recordingFix.latitude,recordingFix.longitude]:null;
+  latest.current=next;
+  setPosition(next);
+  setNearbyArea(recordingFix?liveSkiArea(recordingFix.latitude,recordingFix.longitude,recordingFix.accuracyM):undefined);
+  setNotice('');
+ },[allowLocation,recordingFix]);
 
  useEffect(()=>{
   const element=host.current;
@@ -62,8 +72,8 @@ export function LiveAreaTile({area,allowLocation}:{area:WeatherArea;allowLocatio
    </div>
    <div>
     {hasPosition&&<p className="start-area-here"><span aria-hidden="true"/>Je bent hier</p>}
-    <h2>{hasPosition?nearbyArea??'Live locatie':area.name}</h2>
-    <p>{hasPosition&&!nearbyArea?'Geen skigebied herkend':'Salzburg, Oostenrijk'}</p>
+    <h2>{hasPosition||recordingFix!==undefined?nearbyArea??'Live locatie':area.name}</h2>
+    <p>{!hasPosition&&recordingFix!==undefined?'Wachten op GPS van de opname':hasPosition&&!nearbyArea?'Geen skigebied herkend':nearbyArea==='Reiteralm'?'Steiermark, Oostenrijk':'Salzburg, Oostenrijk'}</p>
    </div>
   </div>
   {hasPosition&&tilesReady&&<div className="start-area-location-actions">
