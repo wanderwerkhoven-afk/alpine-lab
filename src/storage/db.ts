@@ -139,6 +139,20 @@ export async function sampleBatch(id:string,from:number,last:number,limit:number
  return {rows:values.filter(s=>s.sessionId===id),next:values.length?values.at(-1)!.rowId+1:last+1};
 }
 
+// A recovered live view only needs the stored GPS and session boundaries.
+export async function savedGpsForLiveReview(id:string,bounds:Awaited<ReturnType<typeof sampleBounds>>){
+ const rows:Sample[]=[];
+ if(!bounds)return rows;
+ let from=bounds.first;
+ while(from<=bounds.last){
+  const batch=await sampleBatch(id,from,bounds.last,5000);
+  if(batch.next<=from)throw Error('Meetdata lezen mislukt.');
+  from=batch.next;
+  rows.push(...batch.rows.filter(row=>row.kind==='gps'||row.kind==='marker'));
+ }
+ return rows;
+}
+
 // The analysis needs GPS, markers and G-load, not complete orientation or IMU rows.
 export async function samplesForAnalysis(id:string){
  const bounds=await sampleBounds(id);const rows:import('../analytics/session.ts').AnalysisSample[]=[];

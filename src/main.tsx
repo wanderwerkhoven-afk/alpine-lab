@@ -150,6 +150,7 @@ function App(){
    <h2 className="page-title">Live tussenstand</h2>
    <section className="panel preview-banner">
     <div className="section-title"><h2>Opname actief</h2><strong>{time(s.elapsedMs)}</strong></div>
+    {s.liveHistory!=='ready'&&<p className="hint" role="status">{s.liveHistory==='loading'?'Eerdere meetpunten ophalen…':'Eerdere meetpunten konden niet worden geladen. De cijfers tonen het gedeelte sinds herstel.'}</p>}
     <div className="metrics">
      <Metric name="Snelheid" value={fmt(s.velocity?s.velocity.mps*3.6:null,1)} unit="km/h"/>
      <Metric name="Topsnelheid" value={fmt(s.speedMax,1)} unit="km/h"/>
@@ -159,13 +160,13 @@ function App(){
      <Metric name="G-belasting" value={fmt(s.motion?.filteredG)} unit="g"/>
     </div>
    </section>
-   <section className="panel"><h2>Recente GPS-route</h2><Route points={s.liveRoute}/></section>
+   <section className="panel"><h2>GPS-route tot nu toe</h2><Route points={s.liveRoute}/></section>
   </section>:selected?<SessionAnalysis key={selected.id+selected.status} session={selected} close={()=>selectedCurrentPause?navigate(s.session?.pocket?'tracker':'live'):setSelected(null)} resume={selectedCurrentPause?resumePaused:selectedRecoveredPause?resumeInterrupted:undefined} exportPreview={selectedCurrentPause||selectedRecoveredPause?()=>void exportSession(selected,'csv'):undefined} busy={busy} weatherEnabled={!inSession}/>:<section className="session-library">
    <div className="section-title"><h2 className="page-title">Lokale sessies</h2><button disabled={busy} onClick={()=>void refresh()}>Vernieuwen</button></div>
    {!history.length&&<p className="panel empty">Nog geen sessies. Start je eerste meting.</p>}
    {history.map(item=><SessionCard key={item.id} session={item} summary={summaries[item.id]} failed={summaryErrors[item.id]} busy={busy}
     current={item.id===s.session?.id&&!!inSession} recording={item.id===s.session?.id&&!!active}
-    liveMetrics={active&&item.id===s.session?.id?{distanceM:s.distanceSegments?s.distanceM:null,descentM:s.descentSegments?s.descentM:null,speedMax:s.speedMax}:undefined}
+    liveMetrics={active&&s.liveHistory==='ready'&&item.id===s.session?.id?{distanceM:s.distanceSegments?s.distanceM:null,descentM:s.descentSegments?s.descentM:null,speedMax:s.speedMax}:undefined}
     onOpen={()=>openSession(item)} onRename={name=>perform(()=>renameSession(item.id,name))}
     onExport={format=>void exportSession(item,format)} onRemove={()=>remove(item)}/>)}
   </section>}
