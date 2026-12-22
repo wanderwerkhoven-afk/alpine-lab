@@ -128,14 +128,17 @@ export function interpolateLiftPath(path:readonly Coordinate[],start:number,end:
   return {lat:a.lat+(b.lat-a.lat)*f,lon:a.lon+(b.lon-a.lon)*f,elapsedMs:start+(end-start)*d/total,estimated:true};
  });
 }
-function backgroundMatches(points:readonly RoutePoint[],way:LiftWay):Match[]{
+function interruptedLiftMatches(points:readonly RoutePoint[],way:LiftWay):Match[]{
  const g=geometry(way);if(!g)return [];
  const results:Match[]=[];
  const closeTo=(p:Projection,terminal:Projection)=>p.distance<=45&&Math.abs(p.along-terminal.along)<=50;
  for(let i=1;i<points.length;i++){
   const before=points[i-1],after=points[i],start=before.elapsedMs,end=after.elapsedMs;
-  if(start===undefined||end===undefined||after.backgroundLiftFromMs!==start||!after.breakBefore||
-     end-start<20000||end-start>1200000||after.activity==='ski'||
+  if(start===undefined||end===undefined||!after.breakBefore||after.activity==='ski')continue;
+  const gpsGap=after.mapLiftGapFromMs===start;
+  const background=after.backgroundLiftFromMs===start;
+  if((!gpsGap&&!background)||end<=start||end-start>(gpsGap?180000:1200000)||
+     (!gpsGap&&end-start<20000)||
      !Number.isFinite(before.gpsAccuracyM)||before.gpsAccuracyM!>30||
      !Number.isFinite(after.gpsAccuracyM)||after.gpsAccuracyM!>30)continue;
   const a=g.project(before),b=g.project(after);if(!a||!b||a.distance>45||b.distance>45)continue;
@@ -155,7 +158,7 @@ function backgroundMatches(points:readonly RoutePoint[],way:LiftWay):Match[]{
    return count>=3&&progress>=15;
   };
   const entry=anchor(true),exit=anchor(false);
-  if(!(starts||entry)||!(ends||exit))continue;
+  if(gpsGap?!(entry&&exit):!(starts||entry)||!(ends||exit))continue;
   if(!entry&&!exit){
    // Without any measured lift edge, only opposite terminal anchors on
    // passenger lifts with plausible timing can support an estimated ride.
@@ -164,8 +167,8 @@ function backgroundMatches(points:readonly RoutePoint[],way:LiftWay):Match[]{
    const passenger=['gondola','cable_car','mixed_lift','chair_lift'].includes(way.kind??'');
    if(!starts||!ends||!passenger||!Number.isFinite(drop)||drop< -35||((way.kind==='chair_lift'||way.kind==='mixed_lift')&&drop<35))continue;
   }
-  const from=starts?fromTerminal:a,to=ends?toTerminal:b,meters=Math.abs(to.along-from.along),seconds=(end-start)/1000;
-  if(span<80||meters/seconds>15||seconds>Math.min(1200,meters/.8+180))continue;
+  const from=!gpsGap&&starts?fromTerminal:a,to=!gpsGap&&ends?toTerminal:b,meters=Math.abs(to.along-from.along),seconds=(end-start)/1000;
+  if(span<(gpsGap?15:80)||meters>Math.max(25,seconds*15)||seconds>Math.min(1200,meters/.8+180))continue;
   const path=g.slice(from,to);
   results.push({start:i-1,end:i,way:way.id,path,error:(a.distance+b.distance)/2,span:meters,inferredMs:end-start,interpolated:interpolateLiftPath(path,start,end)});
  }
@@ -175,7 +178,7 @@ function backgroundMatches(points:readonly RoutePoint[],way:LiftWay):Match[]{
 /** Map-only reconstruction. Never changes input points, time or classification
  * used by analytics. Unmatched/ambiguous segments retain their original display. */
 export function liftDisplayPaths(points:readonly RoutePoint[],ways:readonly LiftWay[]):DisplayPath[]{
- const candidates=ways.flatMap(way=>[...matchesForWay(points,way),...backgroundMatches(points,way)]);
+ const candidates=ways.flatMap(way=>[...matchesForWay(points,way),...interruptedLiftMatches(points,way)]);
  const overlap=(a:Match,b:Match)=>Math.max(0,Math.min(a.end,b.end)-Math.max(a.start,b.start));
  const ambiguous=(a:Match)=>candidates.some(b=>a.way!==b.way&&overlap(a,b)>=.65*(a.end-a.start)&&overlap(a,b)>=.65*(b.end-b.start)&&(a.inferredMs||b.inferredMs?Math.abs(a.error-b.error)<20:Math.abs(a.error-b.error)<7));
  const selected:Match[]=[];

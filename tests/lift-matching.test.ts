@@ -106,3 +106,17 @@ test('a genuine stationary interval is not shown as a stop during an aligned lif
  assert.equal(withoutInLiftStops([{...marker,kind:'pause'}],points).length,1);
  assert.equal(withoutInLiftStops([marker],points.map((p,i)=>i===10?{...p,breakBefore:true}:p)).length,1);
 });
+test('a short missing span on the same OSM cable is filled even when the ride match is too short',()=>{
+ const way={id:99,points:[{lat:47,lon:13},{lat:47.004,lon:13}]};
+ const points:RoutePoint[]=[0,5,10,16,36,42,48,54].map((m,i)=>({
+  lat:47+m/111195,lon:13,gpsAccuracyM:8,elapsedMs:i*2000,activity:i?'lift':undefined,
+ }));
+ points[4].breakBefore=true;
+ points[4].mapLiftGapFromMs=points[3].elapsedMs;
+ const matched=liftDisplayPaths(points,[way]).find(path=>path.interpolated);
+ assert.equal(matched?.inferredMs,2000);
+ assert.equal(matched?.points[0].lat,points[3].lat);
+ assert.equal(matched?.points.at(-1)?.lat,points[4].lat);
+ delete points[4].mapLiftGapFromMs;
+ assert.equal(liftDisplayPaths(points,[way]).some(path=>path.interpolated),false);
+});
