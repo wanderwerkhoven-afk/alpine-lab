@@ -2,7 +2,7 @@ import 'leaflet/dist/leaflet.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {routeColors,smoothSkiPath} from '../visualization/routeActivity.ts';
 import {liftDisplayPaths,type LiftWay} from '../visualization/liftMatching.ts';
-import {loadOsmLifts} from '../visualization/osmLifts.ts';
+import {loadOsmLifts,liftRegion} from '../visualization/osmLifts.ts';
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import type {GeoJSONSource,Map as RouteMap,Popup as RoutePopup} from 'maplibre-gl';
 import type {FeatureCollection,LineString,Point} from 'geojson';
@@ -50,18 +50,13 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
  const nextView=!showMap?'map':view==='map'?'winter':'grid';
  const nextLabel={map:'Gewone kaart tonen',winter:'Winterkaart tonen',grid:'Raster tonen'}[nextView];
  const mapRef=useRef<RouteMap|null>(null);
- const latestPoints=useRef(points);
+ const latest=useRef({points,markers,rawPoints});
  const hasPoints=points.length>0;
  const stablePoints=live?null:points,stableMarkers=live?null:markers,stableRawPoints=live?null:rawPoints;
- const updateLiveRoute=()=>{
-  const map=mapRef.current;
-  map?.getSource<GeoJSONSource>('route')?.setData(routeFeatures(liftDisplayPaths(latestPoints.current,[])));
-  map?.getSource<GeoJSONSource>('live-position')?.setData(livePosition(latestPoints.current));
- };
  useEffect(()=>{
-  latestPoints.current=points;
-  if(live&&mapRef.current?.getLayer('route-color'))updateLiveRoute();
- },[live,points]);
+  latest.current={points,markers,rawPoints};
+  if(live)mapRef.current?.getSource<GeoJSONSource>('live-position')?.setData(livePosition(points));
+ },[live,points,markers,rawPoints]);
  const winterRef=useRef(false);
  useEffect(()=>{
   winterRef.current=view==='winter';
@@ -77,11 +72,12 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
   setLiftStatus('idle');setInferredLiftMs(0);
   let map:RouteMap|undefined;
   let stopPopup:RoutePopup|undefined;
+  let liveTimer:number|undefined;
   const timer=window.setTimeout(()=>setStatus('failed'),15000);
   const observer=new ResizeObserver(()=>map?.resize());
   void import('maplibre-gl').then(M=>{
    if(disposed)return;
-   const startingPoints=live?latestPoints.current:points;
+   const startingPoints=live?latest.current.points:points;
    const coordinates=startingPoints.map(({lat,lon}):[number,number]=>[lon,lat]);
    const bounds=new M.LngLatBounds(coordinates[0],coordinates[0]);
    for(const coordinate of coordinates)bounds.extend(coordinate);
@@ -91,10 +87,12 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    const turnMark:FeatureCollection<Point>={type:'FeatureCollection',features:focus?[{type:'Feature',geometry:{type:'Point',coordinates:[focus.center.lon,focus.center.lat]},properties:{}}]:[]};
    const stops=(shown:typeof markers):FeatureCollection<Point,{duration:string;label:string}>=>({type:'FeatureCollection',features:shown.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:(p.kind==='station'?'≈ ':'')+stopDuration(p.durationMs??p.end-p.start),label:p.kind==='pause'?'Pauze':p.kind==='station'?'Liftstation':'Stilstand'}}))});
    const routes=(ways:readonly LiftWay[])=>{
-    const paths=liftDisplayPaths(points,ways,rawPoints);
+    const current=live?latest.current:{points,markers,rawPoints};
+    const paths=liftDisplayPaths(current.points,ways,current.rawPoints);
     const data=routeFeatures(paths);
-    return {data,stops:stops(withoutInLiftStops(markers,rawPoints,paths.filter(p=>p.rideStart!==undefined&&p.rideEnd!==undefined))),matched:paths.some(path=>path.matched),inferredMs:paths.reduce((sum,p)=>sum+(p.inferredMs??0),0)};
+    return {data,stops:stops(withoutInLiftStops(current.markers,current.rawPoints,paths.filter(p=>p.rideStart!==undefined&&p.rideEnd!==undefined))),matched:paths.some(path=>path.matched),inferredMs:paths.reduce((sum,p)=>sum+(p.inferredMs??0),0)};
    };
+   const initialRoutes=routes([]);
    map=new M.Map({
     container:host,bounds:focusBounds??bounds,fitBoundsOptions:{padding:focus?65:24,maxZoom:focus?18:16},
     scrollZoom:false,dragRotate:false,touchZoomRotate:true,touchPitch:false,
@@ -102,9 +100,9 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
     style:{version:8,sources:{
      osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,
       attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
-     route:{type:'geojson',data:live?routeFeatures(liftDisplayPaths(startingPoints,[])):routes([]).data,tolerance:.12},
+     route:{type:'geojson',data:initialRoutes.data,tolerance:.12},
      'live-position':{type:'geojson',data:livePosition(live?startingPoints:[])},
-     stops:{type:'geojson',data:stops(markers)},
+     stops:{type:'geojson',data:initialRoutes.stops},
      'turn-line':{type:'geojson',data:turnLine},'turn-marker':{type:'geojson',data:turnMark},
     },layers:[
      {id:'basemap',type:'raster',source:'osm',paint:{'raster-saturation':winterRef.current?-1:0}},
@@ -148,18 +146,39 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    map.once('load',()=>{
     if(disposed||!map)return;
     map.setPaintProperty('basemap','raster-saturation',winterRef.current?-1:0);
-    if(live){updateLiveRoute();return;}
-    if(!points.some(point=>point.activity==='lift'||point.backgroundLiftFromMs!==undefined))return;
-    setInferredLiftMs(routes([]).inferredMs);
-    setLiftStatus('loading');
-    void loadOsmLifts(points).then(ways=>{
-     if(disposed)return;
+
+    let ways:LiftWay[]=[],region:string|null=null,requestedAt=0,pending=false;
+    const apply=()=>{
+     if(disposed||!map)return;
      const result=routes(ways);
-     map?.getSource<GeoJSONSource>('route')?.setData(result.data);
-     map?.getSource<GeoJSONSource>('stops')?.setData(result.stops);
-     stopPopup?.remove();
-     setLiftStatus(result.matched?'matched':'unmatched');setInferredLiftMs(result.inferredMs);
-    }).catch(()=>{if(!disposed)setLiftStatus('failed');});
+     map.getSource<GeoJSONSource>('route')?.setData(result.data);
+     map.getSource<GeoJSONSource>('stops')?.setData(result.stops);
+     setInferredLiftMs(result.inferredMs);
+     return result;
+    };
+    const refresh=()=>{
+     if(disposed)return;
+     const current=live?latest.current.rawPoints:rawPoints;
+     const result=apply();
+     if(ways.length)setLiftStatus(result?.matched?'matched':'unmatched');
+     if(!current.some(p=>p.activity==='lift'||p.backgroundLiftFromMs!==undefined))return;
+     const key=liftRegion(current);
+     if(!key||pending||(region===key&&Date.now()-requestedAt<60000))return;
+     // Keep the map and its camera mounted while live GPS points arrive.
+     // Request only when the regional coverage changes or a retry is due.
+     if(region===key&&ways.length)return;
+     region=key;requestedAt=Date.now();pending=true;
+     setLiftStatus('loading');
+     void loadOsmLifts(current).then(found=>{
+      if(disposed)return;
+      ways=found;const corrected=apply();
+      setLiftStatus(corrected?.matched?'matched':'unmatched');
+     }).catch(()=>{if(!disposed)setLiftStatus('failed');}).finally(()=>{pending=false;});
+     if(result?.matched)setLiftStatus('matched');
+    };
+    refresh();
+    if(live)liveTimer=window.setInterval(refresh,5000);
+
    });
    observer.observe(host);
   }).catch(()=>{
@@ -169,6 +188,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
   return()=>{
    disposed=true;
    window.clearTimeout(timer);
+   if(liveTimer!==undefined)window.clearInterval(liveTimer);
    observer.disconnect();
    mapRef.current=null;
    stopPopup?.remove();

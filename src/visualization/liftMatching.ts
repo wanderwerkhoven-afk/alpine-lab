@@ -10,13 +10,13 @@ type DisplayPath={kind:keyof typeof routeColors;points:readonly Coordinate[];mat
 const METERS=111195, CORRIDOR=120, ANCHOR_RADIUS=65;
 const valid=(p:Coordinate)=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&Math.abs(p.lat)<=90&&Math.abs(p.lon)<=180;
 
-function geometry(way:LiftWay){
+function geometry(way:LiftWay,minLength=80){
  const coords=way.points;
  if(coords.length<2||!coords.every(valid))return null;
  const origin=coords[0],scale=Math.max(1,METERS*Math.abs(Math.cos(origin.lat*Math.PI/180)));
  const xy=coords.map(p=>({x:(p.lon-origin.lon)*scale,y:(p.lat-origin.lat)*METERS}));
  const lengths=[0];for(let i=1;i<xy.length;i++)lengths.push(lengths[i-1]+Math.hypot(xy[i].x-xy[i-1].x,xy[i].y-xy[i-1].y));
- if(lengths.at(-1)!<80)return null;
+ if(lengths.at(-1)!<minLength)return null;
  const bounds=xy.reduce((b,p)=>({minX:Math.min(b.minX,p.x),maxX:Math.max(b.maxX,p.x),minY:Math.min(b.minY,p.y),maxY:Math.max(b.maxY,p.y)}),{minX:0,maxX:0,minY:0,maxY:0});
  function project(p:Coordinate):Projection|null{
   const x=(p.lon-origin.lon)*scale,y=(p.lat-origin.lat)*METERS;
@@ -190,19 +190,21 @@ function bridgeBackgroundRides(points:readonly RoutePoint[],ways:readonly LiftWa
  const distance=(a:Coordinate,b:Coordinate)=>Math.hypot((a.lat-b.lat)*METERS,(a.lon-b.lon)*METERS*Math.cos(a.lat*Math.PI/180));
  const accurate=(p:RoutePoint)=>Number.isFinite(p.gpsAccuracyM)&&p.gpsAccuracyM!>=0&&p.gpsAccuracyM!<=30;
  const passenger=(id:number)=>['gondola','cable_car','mixed_lift'].includes(byId.get(id)?.kind??'');
- for(let i=1;i<points.length;i++){
-  const p=points[i],previous=points[i-1];
-  if(p.backgroundLiftFromMs===undefined||p.backgroundLiftFromMs!==previous.elapsedMs||!p.breakBefore||p.elapsedMs===undefined)continue;
-  const before=measured.filter(r=>r.end<i).at(-1),after=measured.find(r=>r.start>=i);
-  if(!before||!after||before.end===after.start)continue;
+ for(let n=1;n<measured.length;n++){
+  const before=measured[n-1],after=measured[n];
+  if(before.end>=after.start)continue;
   const start=points[before.end].elapsedMs,end=points[after.start].elapsedMs;
-  if(start===undefined||end===undefined||previous.elapsedMs===undefined||previous.elapsedMs-start>60000||end-p.elapsedMs>180000||
-     end-start<20000||end-start>1200000||!accurate(points[before.end])||!accurate(points[after.start]))continue;
-  // Crossing a manual pause, recovery, ski edge or unrelated hard break
-  // is never allowed. GPS-only gaps during reacquisition are permitted.
-  if(points.slice(before.end+1,after.start+1).some((q,j)=>{
+  if(start===undefined||end===undefined||!accurate(points[before.end])||!accurate(points[after.start]))continue;
+  const between=points.slice(before.end+1,after.start+1);
+  // A separate, independently verified match on each side is sufficient
+  // for a GPS-only interruption on the same cable. A one-second GPS jump
+  // is evaluated over the entire interval, including the preceding hold.
+  const background=between.some((q,j)=>q.breakBefore&&q.backgroundLiftFromMs!==undefined&&q.backgroundLiftFromMs===points[before.end+j].elapsedMs);
+  if(!background&&before.way!==after.way)continue;
+  if(end-start<(background&&before.way!==after.way?20000:5000)||end-start>(background?1200000:180000))continue;
+  if(between.some((q,j)=>{
    const prev=points[before.end+j];
-   return q.activity==='ski'||(q.breakBefore&&q.backgroundLiftFromMs!==prev.elapsedMs&&q.mapLiftGapFromMs!==prev.elapsedMs);
+   return q.activity==='ski'||(q.breakBefore&&(q.backgroundLiftFromMs===undefined||q.backgroundLiftFromMs!==prev.elapsedMs)&&(q.mapLiftGapFromMs===undefined||q.mapLiftGapFromMs!==prev.elapsedMs));
   }))continue;
   const g=geometries.get(before.way),h=geometries.get(after.way);if(!g||!h)continue;
   const a=g.project(before.path.at(-1)!),b=h.project(after.path[0]);
@@ -229,7 +231,7 @@ function bridgeBackgroundRides(points:readonly RoutePoint[],ways:readonly LiftWa
   }
   // Existing measured fixes, including delayed/held fixes, must remain
   // in the same corridor. Never use a bridge to hide a real detour.
-  const pathGeometry=geometry({id:0,points:path});
+  const pathGeometry=geometry({id:0,points:path},15);
   if(!pathGeometry||points.slice(before.end+1,after.start).some(q=>{
    const projected=pathGeometry.project(q);return !projected||projected.distance>75;
   }))continue;

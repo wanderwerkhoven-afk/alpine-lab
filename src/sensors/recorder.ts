@@ -1,5 +1,5 @@
 import {activityDuration,activityFix,type ActivityFix} from '../analytics/activity.ts';
-import {thumbnailRoute} from '../storage/analysisCache.ts';
+import {liveGpsPoint,type LiveGapEvent} from '../visualization/liveGpsRoute.ts';
 import {analyzeSession,type RoutePoint} from '../analytics/session.ts';
 import {PocketCalibration,type PocketPhase,type CalibrationProgress} from '../physics/pocketCalibration.ts';
 import {DynamicCalibration,DYNAMIC_MARKER} from '../physics/dynamicCalibration.ts';
@@ -28,6 +28,7 @@ const permission=(ctor:PermissionConstructor|undefined):Promise<SensorStatus>=>{
 };
 export class Recorder{
  private liveActivityFixes:ActivityFix[]=[];
+ private liveGapEvents:LiveGapEvent[]=[];
  private liveActivityAt=-Infinity;
  state=initial();private earlierRuns:number|null=null;private earlierSpeed:number|null=null;private dynamicCalibration=new DynamicCalibration();private velocity=new VelocityEngine();private runs=new RunDetector();private buffer:Sample[]=[];private queue:Promise<void>=Promise.resolve();private listeners=new Set<()=>void>();private monoStart=0;private lastMotion:number|null=null;private rates:number[]=[];private lastGps:Position|null=null;private watch:number|null=null;private timer:number|null=null;private busy=false;private prevEmit=0;private calibration: PocketCalibration|null=null;private calibrationAudio:AudioContext|null=null;private filtered:number|null=null;private lastFix:number|null=null;private wakeLock:WakeLockSentinel|null=null;private wakeWanted=false;private wakeRequest=0;private wakePending=false;private wakeAttempt=-Infinity;private autoRecovery=false;
  subscribe=(f:()=>void)=>{this.listeners.add(f);return()=>{this.listeners.delete(f);};};
@@ -35,7 +36,7 @@ export class Recorder{
  private emit(force=false){if(!force&&performance.now()-this.prevEmit<160)return;this.prevEmit=performance.now();this.state={...this.state,elapsedMs:this.state.session?(this.state.session.endedAt!==null?Math.max(0,this.state.session.endedAt-this.state.session.startedAt):Math.max(0,performance.now()-this.monoStart)):0,pending:this.buffer.length,runCount:this.earlierRuns===null?this.runs.count:this.earlierRuns+(this.runs.count??0),speedMax:this.velocity.peakMps===null?this.earlierSpeed:Math.max(this.earlierSpeed??0,this.velocity.peakMps*3.6),velocity:this.velocity.current(this.state.session?.endedAt??Date.now()),gpsAgeMs:this.state.gps?((this.state.session?.endedAt??Date.now())-this.state.gps.fixTimestampMs):null};for(const f of this.listeners)f();}
  private active(){return this.state.session?.status==='recording'&&!this.busy;}
  private base(){return {sessionId:this.state.session!.id,timestampMs:Date.now(),elapsedMs:performance.now()-this.monoStart};}
- private push(s:Sample){this.buffer.push(s);this.state.count++;if(this.buffer.length>=10000){this.state.error='Opslagbuffer vol. Opname gepauzeerd; probeer lokaal op te slaan.';void this.pause();}this.emit();}
+ private push(s:Sample){if(s.kind==='marker'&&['start','stop','pause','resume','recording_recovered','page_hidden','page_visible'].includes(s.label))this.liveGapEvents.push({label:s.label,t:s.elapsedMs});this.buffer.push(s);this.state.count++;if(this.buffer.length>=10000){this.state.error='Opslagbuffer vol. Opname gepauzeerd; probeer lokaal op te slaan.';void this.pause();}this.emit();}
  private marker(label:string){if(this.state.session)this.push({...this.base(),kind:'marker',label});}
  private status(key:keyof Snapshot['statuses'],value:SensorStatus){this.state.statuses={...this.state.statuses,[key]:value};this.emit(true);}
  async start(motionEnabled:boolean,gpsEnabled:boolean,pocket=false,recover?:Session){
@@ -48,7 +49,7 @@ export class Recorder{
   // Both permission requests originate synchronously from the click.
   const motionPermission=motionEnabled?permission(window.DeviceMotionEvent as unknown as PermissionConstructor|undefined):Promise.resolve<SensorStatus>('idle');
   const orientationPermission=motionEnabled?permission(window.DeviceOrientationEvent as unknown as PermissionConstructor|undefined):Promise.resolve<SensorStatus>('idle');
-  this.state=initial();this.liveActivityFixes=[];this.liveActivityAt=-Infinity;this.earlierRuns=null;this.earlierSpeed=null;this.autoRecovery=false;this.dynamicCalibration.reset();this.velocity=new VelocityEngine();this.runs=new RunDetector();this.monoStart=performance.now();this.lastMotion=null;this.lastGps=null;this.rates=[];this.filtered=null;this.lastFix=null;this.calibration=null;this.wakeWanted=pocket;if(pocket)this.prepareCalibrationTone();
+  this.state=initial();this.liveGapEvents=[];this.liveActivityFixes=[];this.liveActivityAt=-Infinity;this.earlierRuns=null;this.earlierSpeed=null;this.autoRecovery=false;this.dynamicCalibration.reset();this.velocity=new VelocityEngine();this.runs=new RunDetector();this.monoStart=performance.now();this.lastMotion=null;this.lastGps=null;this.rates=[];this.filtered=null;this.lastFix=null;this.calibration=null;this.wakeWanted=pocket;if(pocket)this.prepareCalibrationTone();
   const session:Session=recover?{...recover,status:'recording',endedAt:null,calibration:undefined,pauseReason:undefined,pauseElapsedMs:undefined}:{id:crypto.randomUUID(),startedAt:Date.now(),endedAt:null,status:'recording',motionEnabled,gpsEnabled,pocket,...(pocket?{placement:'right-pocket-screen-in-upright' as const}:{})};
   this.state.session=session;this.state.recovered=!!recover;this.state.liveHistory=recover&&gpsEnabled?'loading':'ready';this.state.statuses={motion:motionEnabled?'waiting':'idle',orientation:motionEnabled?'waiting':'idle',gps:gpsEnabled?'waiting':'idle'};this.emit(true);
   try{
@@ -72,7 +73,7 @@ export class Recorder{
    this.earlierSpeed=earlier.speedMax;
    if(earlier.distanceM!==null){this.state.distanceM+=earlier.distanceM;this.state.distanceSegments++;}
    if(earlier.descentM!==null){this.state.descentM+=earlier.descentM;this.state.descentSegments++;}
-   this.state.liveRoute=[...thumbnailRoute(earlier.route),...this.state.liveRoute];
+   this.state.liveRoute=[...earlier.route,...this.state.liveRoute];
    this.state.liveHistory='ready';
   }catch{
    if(this.state.session?.id!==session.id)return;
@@ -200,7 +201,8 @@ export class Recorder{
   }else this.state.altitudeBaseline=null;
   this.liveActivityFixes.push(activityFix(s,speed.reading?.source==='position'?speed.reading.mps:null,d===null));
   const route=this.state.liveRoute;
-  this.state.liveRoute=[...(route.length>=1200?thumbnailRoute(route,900):route),{lat:s.latitude,lon:s.longitude,elapsedMs:s.elapsedMs,breakBefore:d===null}];
+  this.state.liveRoute=[...route,liveGpsPoint(s,route.at(-1),d===null,this.liveGapEvents)];
+  this.liveGapEvents=[];
   if(s.elapsedMs-this.liveActivityAt>=5000){
    this.liveActivityAt=s.elapsedMs;
    const liveActivity=activityDuration(this.liveActivityFixes,s.elapsedMs,this.runs.preview(s.elapsedMs).runs);

@@ -182,10 +182,13 @@ export function withoutInLiftStops(markers:readonly StopMarker[],points:readonly
  const time=(p:RoutePoint)=>p.elapsedMs??NaN;
  const confirmed=(p:RoutePoint)=>p.activity==='lift'&&!p.breakBefore;
  const joins=confirmedLiftJoins(points);
+ const spans=rides.flatMap(r=>r.rideStart!==undefined&&r.rideEnd!==undefined?[{start:r.rideStart,end:r.rideEnd}]:[]).sort((a,b)=>a.start-b.start);
+ const continuous:{start:number;end:number}[]=[];
+ for(const span of spans){const previous=continuous.at(-1);if(previous&&span.start<=previous.end)previous.end=Math.max(previous.end,span.end);else continuous.push({...span});}
  return markers.filter(marker=>{
   if(marker.kind)return true;
   if(joins.some(j=>marker.start>=j.start&&marker.end<=j.end))return false;
-  if(rides.some(r=>r.rideStart!==undefined&&r.rideEnd!==undefined&&marker.start>r.rideStart&&marker.end<r.rideEnd))return false;
+  if(continuous.some(r=>marker.start>r.start&&marker.end<r.end))return false;
   const before=points.filter(p=>time(p)>=marker.start-60000&&time(p)<=marker.start&&confirmed(p));
   const after=points.filter(p=>time(p)>=marker.end&&time(p)<=marker.end+60000&&confirmed(p));
   if(before.length<3||after.length<3||marker.end-marker.start>180000)return true;

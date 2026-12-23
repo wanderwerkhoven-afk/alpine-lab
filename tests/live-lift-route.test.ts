@@ -1,0 +1,34 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {liveGpsPoint} from '../src/visualization/liveGpsRoute.ts';
+import {liftDisplayPaths,type LiftWay} from '../src/visualization/liftMatching.ts';
+import {withoutInLiftStops} from '../src/visualization/stationaryRoute.ts';
+import type {Position} from '../src/sensors/types.ts';
+import type {RoutePoint} from '../src/analytics/session.ts';
+const way:LiftWay={id:1,kind:'gondola',points:[{lat:47,lon:13},{lat:47.02,lon:13}]};
+const fix=(m:number,t:number):Position=>({kind:'gps',sessionId:'test',timestampMs:t,fixTimestampMs:t,elapsedMs:t,latitude:47+m/111195,longitude:13,accuracyM:5,altitudeM:1200+m/4,altitudeAccuracyM:5,speedMps:4,headingDeg:0,quality:'accepted'});
+test('live route preserves accepted fix metadata and only eligible background/GPS gaps',()=>{
+ const before=liveGpsPoint(fix(100,10000),undefined,true,[]);
+ const after=fix(300,60000);
+ const events=[{label:'page_hidden',t:11000},{label:'page_visible',t:59000}];
+ const point=liveGpsPoint(after,before,true,events);
+ assert.equal(point.backgroundLiftFromMs,10000);assert.equal(point.gpsAccuracyM,5);
+ assert.equal(point.gpsAltitudeM,1275);assert.equal(point.reportedSpeedMps,4);
+ assert.equal(liveGpsPoint(after,before,true,[...events,{label:'pause',t:20000}]).backgroundLiftFromMs,undefined);
+ assert.equal(liveGpsPoint(after,before,true,[{label:'resume',t:59000}]).mapLiftGapFromMs,undefined);
+ assert.equal(liveGpsPoint(after,before,true,[]).mapLiftGapFromMs,10000);
+});
+test('separate lift matches in live route are connected and internal stops hidden across GPS reacquisition',()=>{
+ const points:RoutePoint[]=[];
+ for(let i=0;i<36;i++)points.push({...liveGpsPoint(fix(100+i*4,i*1000),points.at(-1),i===0,[]),activity:i?'lift':undefined});
+ points.push(liveGpsPoint(fix(240,45000),points.at(-1),false,[]));
+ points.push(liveGpsPoint(fix(450,85000),points.at(-1),true,[]));
+ for(let i=1;i<=35;i++)points.push({...liveGpsPoint(fix(450+i*4,85000+i*1000),points.at(-1),false,[]),activity:'lift'});
+ const result=liftDisplayPaths(points,[way]);
+ assert.ok(result.some(p=>p.matched&&p.inferredMs));
+ const stop={lat:47+240/111195,lon:13,start:36000,end:45000};
+ assert.equal(withoutInLiftStops([stop],points,result).length,0);
+ assert.equal(withoutInLiftStops([{...stop,kind:'pause'}],points,result).length,1);
+ const manual=points.map(p=>p.elapsedMs===85000?{...p,mapLiftGapFromMs:undefined}:p);
+ assert.equal(liftDisplayPaths(manual,[way]).some(p=>p.inferredMs),false);
+});
