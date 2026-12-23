@@ -91,9 +91,9 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    const turnMark:FeatureCollection<Point>={type:'FeatureCollection',features:focus?[{type:'Feature',geometry:{type:'Point',coordinates:[focus.center.lon,focus.center.lat]},properties:{}}]:[]};
    const stops=(shown:typeof markers):FeatureCollection<Point,{duration:string;label:string}>=>({type:'FeatureCollection',features:shown.map(p=>({type:'Feature',geometry:{type:'Point',coordinates:[p.lon,p.lat]},properties:{duration:(p.kind==='station'?'≈ ':'')+stopDuration(p.durationMs??p.end-p.start),label:p.kind==='pause'?'Pauze':p.kind==='station'?'Liftstation':'Stilstand'}}))});
    const routes=(ways:readonly LiftWay[])=>{
-    const paths=liftDisplayPaths(points,ways);
+    const paths=liftDisplayPaths(points,ways,rawPoints);
     const data=routeFeatures(paths);
-    return {data,stops:stops(withoutInLiftStops(markers,rawPoints,paths.filter(p=>p.matched))),matched:paths.some(path=>path.matched),inferredMs:paths.reduce((sum,p)=>sum+(p.inferredMs??0),0)};
+    return {data,stops:stops(withoutInLiftStops(markers,rawPoints,paths.filter(p=>p.rideStart!==undefined&&p.rideEnd!==undefined))),matched:paths.some(path=>path.matched),inferredMs:paths.reduce((sum,p)=>sum+(p.inferredMs??0),0)};
    };
    map=new M.Map({
     container:host,bounds:focusBounds??bounds,fitBoundsOptions:{padding:focus?65:24,maxZoom:focus?18:16},
@@ -150,6 +150,7 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
     map.setPaintProperty('basemap','raster-saturation',winterRef.current?-1:0);
     if(live){updateLiveRoute();return;}
     if(!points.some(point=>point.activity==='lift'||point.backgroundLiftFromMs!==undefined))return;
+    setInferredLiftMs(routes([]).inferredMs);
     setLiftStatus('loading');
     void loadOsmLifts(points).then(ways=>{
      if(disposed)return;
@@ -203,6 +204,6 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    {([['lift','Lift'],['ski','Skiën'],['unknown','Niet ingedeeld']] as const).map(([kind,label])=><span key={kind}><i style={{background:routeColors[kind]}}/>{label}</span>)}
    {markers.length>0&&<span><i className="route-stop-legend"/>{['Stilstand',...(markers.some(p=>p.kind==='pause')?['pauze']:[]),...(markers.some(p=>p.kind==='station')?['liftstation']:[])].join(' / ')}</span>}
   </div>}
-  {showMap&&status==='ready'&&liftStatus!=='idle'&&<p className="hint" role="status">{liftStatus==='matched'?(inferredLiftMs>0?'Liftlijnen uit OpenStreetMap · '+stopDuration(inferredLiftMs)+' kaarttraject geschat (geen sensormeting)':'Liftlijnen uit OpenStreetMap · geschatte kaartweergave'):liftStatus==='loading'?'Liftlijnen controleren…':liftStatus==='failed'?'Liftkaartgegevens niet beschikbaar · GPS-route getoond':'Geen zekere liftmatch · GPS-route getoond'}</p>}
+  {showMap&&status==='ready'&&liftStatus!=='idle'&&<p className="hint" role="status">{liftStatus==='matched'?(inferredLiftMs>0?'Liftlijnen uit OpenStreetMap · '+stopDuration(inferredLiftMs)+' kaarttraject geschat (geen sensormeting)':'Liftlijnen uit OpenStreetMap · geschatte kaartweergave'):liftStatus==='loading'?'Liftlijnen controleren…':liftStatus==='failed'?'Liftkaartgegevens niet beschikbaar · GPS-route getoond'+(inferredLiftMs?' · '+stopDuration(inferredLiftMs)+' kaarttraject geschat':''):'Geen zekere liftmatch · GPS-route getoond'+(inferredLiftMs?' · '+stopDuration(inferredLiftMs)+' kaarttraject geschat':'')}</p>}
  </>;
 }

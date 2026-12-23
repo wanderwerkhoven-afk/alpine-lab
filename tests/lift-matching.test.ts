@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {liftDisplayPaths} from '../src/visualization/liftMatching.ts';
 import {liftRegion,parseLiftWays} from '../src/visualization/osmLifts.ts';
-import {withoutInLiftStops} from '../src/visualization/stationaryRoute.ts';
+import {collapseStationaryRoute,withoutInLiftStops} from '../src/visualization/stationaryRoute.ts';
 import type {RoutePoint} from '../src/analytics/session.ts';
 const line={id:1,points:[{lat:47,lon:13},{lat:47.002,lon:13},{lat:47.004,lon:13}]};
 const sample=():RoutePoint[]=>Array.from({length:21},(_,i)=>({lat:47+i*.0002,lon:13+(i===10?.001:.00015),elapsedMs:i*1000,...(i>0&&(i<8||i>12)?{activity:'lift' as const}:{})}));
@@ -119,4 +119,30 @@ test('a short missing span on the same OSM cable is filled even when the ride ma
  assert.equal(matched?.points.at(-1)?.lat,points[4].lat);
  delete points[4].mapLiftGapFromMs;
  assert.equal(liftDisplayPaths(points,[way]).some(path=>path.interpolated),false);
+});
+
+test('a held GPS fix followed by an implausibly fast jump is one lift ride on OSM and in GPS fallback',()=>{
+ const way={id:55,kind:'gondola',points:[{lat:47,lon:13},{lat:47+.008,lon:13}]};
+ const p=(m:number,t:number,activity?:'lift'|'ski'):RoutePoint=>({lat:47+m/111195,lon:13,elapsedMs:t,gpsAccuracyM:5,reportedSpeedMps:activity?4:0,activity});
+ const points:RoutePoint[]=Array.from({length:31},(_,i)=>p(i*4,i*1000,i?'lift':undefined));
+ for(let i=31;i<=65;i++)points.push(p(120,i*1000));
+ points.push({...p(264,66000),breakBefore:true,mapLiftGapFromMs:65000});
+ for(let i=67;i<=100;i++)points.push(p(264+(i-66)*4,i*1000,'lift'));
+ const stop={start:31000,end:65000},snapshot=structuredClone(points);
+ const display=collapseStationaryRoute(points,[stop]);
+ assert.equal(display.markers.length,0);
+ const matched=liftDisplayPaths(display.points,[way],points).filter(p=>p.matched);
+ assert.equal(matched.length,1);assert.ok(matched[0].rideStart!<stop.start&&matched[0].rideEnd!>stop.end);
+ const offline=liftDisplayPaths(display.points,[],points);
+ assert.ok(offline.some(p=>p.kind==='lift'&&!p.matched&&p.inferredMs));
+ assert.ok(!offline.some(p=>p.kind==='unknown'&&p.points.length>1));
+ assert.equal(withoutInLiftStops([{...stop,lat:47+120/111195,lon:13,kind:'pause'}],points,matched).length,1);
+ assert.deepEqual(points,snapshot);
+ // An unmarked break or a ski edge is not a GPS hold we may reconstruct.
+ for(const patch of [{mapLiftGapFromMs:undefined},{activity:'ski' as const}]){
+  const modified=points.map((q,i)=>i===66?{...q,...patch}:q);
+  const d=collapseStationaryRoute(modified,[stop]);
+  assert.ok(d.markers.length>0);
+  assert.ok(!liftDisplayPaths(d.points,[],modified).some(p=>p.inferredMs));
+ }
 });

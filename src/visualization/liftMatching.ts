@@ -1,4 +1,5 @@
 import type {RoutePoint} from '../analytics/session.ts';
+import {confirmedLiftJoins} from './liftContinuity.ts';
 import {activityPaths,smoothLiftPath,type routeColors} from './routeActivity.ts';
 
 export type Coordinate=Pick<RoutePoint,'lat'|'lon'>;
@@ -39,7 +40,7 @@ function geometry(way:LiftWay){
 }
 type Match={start:number;end:number;way:number;path:Coordinate[];error:number;span:number;inferredMs?:number;interpolated?:EstimatedLiftPoint[]};
 
-function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
+function matchesForWay(points:readonly RoutePoint[],way:LiftWay,joins:readonly {start:number;end:number}[]=[]):Match[]{
  const candidateGeometry=geometry(way);if(!candidateGeometry)return [];const g=candidateGeometry;
  const projected=points.map(p=>valid(p)?g.project(p):null),matches:Match[]=[];
  let start=0;
@@ -72,8 +73,9 @@ function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
     // maximum sustained retreat is more meaningful than cumulative jitter.
     const directionOk=backwards<=Math.max(45,span*.3)&&largestReverse<=75||
       reliableRide&&k-group>=6&&span>=150&&maxRetreat<=Math.min(90,span*.35);
-    const recoveredGap=points.slice(first+1,last+1).reduce((sum,p,j)=>{
-      const prev=points[first+j];return sum+(p.mapLiftGapFromMs===prev.elapsedMs&&p.mapLiftGapFromMs!==undefined&&p.breakBefore?Math.max(0,p.elapsedMs!-prev.elapsedMs!):0);
+    const heldMs=joins.filter(j=>j.start>=first&&j.end<=last&&points.slice(j.start+1,j.end+1).some(p=>p.breakBefore)).reduce((sum,j)=>sum+points[j.end].elapsedMs!-points[j.start].elapsedMs!,0);
+    const recoveredGap=heldMs+points.slice(first+1,last+1).reduce((sum,p,j)=>{
+      const prev=points[first+j];return sum+(p.mapLiftGapFromMs===prev.elapsedMs&&p.mapLiftGapFromMs!==undefined&&p.breakBefore&&!joins.some(k=>k.start>=first&&k.end<=last&&first+j+1>k.start&&first+j+1<=k.end)?Math.max(0,p.elapsedMs!-prev.elapsedMs!):0);
     },0);
     if(span>=80&&observed/n>=.85&&close/n>=.7&&error<=50&&directionOk&&(!recoveredGap||reliableRide&&k-group>=6)){
      // Snap to endpoints only when the observed station fix supports the
@@ -103,7 +105,8 @@ function matchesForWay(points:readonly RoutePoint[],way:LiftWay):Match[]{
   const here=projected[i],before=projected[i-1];
   const gpsGap=i>0&&p.mapLiftGapFromMs!==undefined&&p.mapLiftGapFromMs===previous?.elapsedMs&&p.breakBefore&&dt>0&&dt<=180000&&
     here&&before&&here.distance<=45&&before.distance<=45&&Math.abs(here.along-before.along)<=Math.max(25,dt/1000*15);
-  const boundary=i>0&&(p.activity==='ski'||(!observedCableGap&&!gpsGap&&((p.breakBefore&&!p.estimatedBefore&&!p.liftGapCandidate)||dt>20000))||dt<0);
+  const heldJoin=i>0&&joins.some(j=>i>j.start&&i<=j.end)&&here&&before&&here.distance<=65&&before.distance<=65;
+  const boundary=i>0&&(p.activity==='ski'||(!observedCableGap&&!gpsGap&&!heldJoin&&((p.breakBefore&&!p.estimatedBefore&&!p.liftGapCandidate)||dt>20000))||dt<0);
   // A few outlying fixes inside an already classified lift are not a
   // reason to split its geometry. A bounded gap still needs anchors on
   // both sides; a ski edge or hard break always remains a boundary.
@@ -183,7 +186,7 @@ function bridgeBackgroundRides(points:readonly RoutePoint[],ways:readonly LiftWa
  const result:Match[]=[];
  const geometries=new Map(ways.map(w=>[w.id,geometry(w)]));
  const byId=new Map(ways.map(w=>[w.id,w]));
- const measured=rides.filter(r=>!r.inferredMs).sort((a,b)=>a.start-b.start);
+ const measured=rides.filter(r=>!r.interpolated).sort((a,b)=>a.start-b.start);
  const distance=(a:Coordinate,b:Coordinate)=>Math.hypot((a.lat-b.lat)*METERS,(a.lon-b.lon)*METERS*Math.cos(a.lat*Math.PI/180));
  const accurate=(p:RoutePoint)=>Number.isFinite(p.gpsAccuracyM)&&p.gpsAccuracyM!>=0&&p.gpsAccuracyM!<=30;
  const passenger=(id:number)=>['gondola','cable_car','mixed_lift'].includes(byId.get(id)?.kind??'');
@@ -239,8 +242,13 @@ function bridgeBackgroundRides(points:readonly RoutePoint[],ways:readonly LiftWa
 
 /** Map-only reconstruction. Never changes input points, time or classification
  * used by analytics. Unmatched/ambiguous segments retain their original display. */
-export function liftDisplayPaths(points:readonly RoutePoint[],ways:readonly LiftWay[]):DisplayPath[]{
- const candidates=ways.flatMap(way=>[...matchesForWay(points,way),...interruptedLiftMatches(points,way)]);
+export function liftDisplayPaths(points:readonly RoutePoint[],ways:readonly LiftWay[],rawPoints:readonly RoutePoint[]=points):DisplayPath[]{
+ const index=new Map(points.map((p,i)=>[p.elapsedMs,i]));
+ const joins=confirmedLiftJoins(rawPoints).flatMap(j=>{
+  const start=index.get(j.start),end=index.get(j.end);
+  return start!==undefined&&end!==undefined&&end>start?[{start,end}]:[];
+ });
+ const candidates=ways.flatMap(way=>[...matchesForWay(points,way,joins),...interruptedLiftMatches(points,way)]);
  const overlap=(a:Match,b:Match)=>Math.max(0,Math.min(a.end,b.end)-Math.max(a.start,b.start));
  const ambiguous=(a:Match)=>candidates.some(b=>a.way!==b.way&&overlap(a,b)>=.65*(a.end-a.start)&&overlap(a,b)>=.65*(b.end-b.start)&&(a.inferredMs||b.inferredMs?Math.abs(a.error-b.error)<20:Math.abs(a.error-b.error)<7));
  const selected:Match[]=[];
@@ -251,8 +259,8 @@ export function liftDisplayPaths(points:readonly RoutePoint[],ways:readonly Lift
  // Prefer the full bridge over a partial estimate, but never overwrite
  // an independently measured matched section.
  for(const bridge of bridgeBackgroundRides(points,ways,selected)){
-  if(selected.some(r=>!r.inferredMs&&overlap(r,bridge)>0))continue;
-  for(let i=selected.length-1;i>=0;i--)if(selected[i].inferredMs&&overlap(selected[i],bridge)>0)selected.splice(i,1);
+  if(selected.some(r=>!r.interpolated&&overlap(r,bridge)>0))continue;
+  for(let i=selected.length-1;i>=0;i--)if(selected[i].interpolated&&overlap(selected[i],bridge)>0)selected.splice(i,1);
   selected.push(bridge);
  }
  const covered=new Uint8Array(points.length);
@@ -268,6 +276,22 @@ export function liftDisplayPaths(points:readonly RoutePoint[],ways:readonly Lift
    snappedBoarding.set(m.start,target);
  }
  const result:DisplayPath[]=[];
+ // If OSM is temporarily unavailable or a ride is only partially matched,
+ // keep the verified held-position join continuous using local GPS anchors.
+ // Do not claim a match to a particular cable without OSM evidence.
+ const snapped=new Map<number,Coordinate>();
+ for(const m of selected){snapped.set(m.start,m.path[0]);snapped.set(m.end,m.path.at(-1)!);}
+ for(const j of joins){
+  let i=j.start+1;
+  while(i<=j.end){
+   if(covered[i]){i++;continue;}
+   const first=i-1;while(i<=j.end&&!covered[i]){covered[i]=1;i++;}
+   const last=i-1,a=snapped.get(first)??points[first],b=snapped.get(last)??points[last];
+   const start=points[first].elapsedMs!,end=points[last].elapsedMs!;
+   const interpolated=interpolateLiftPath([a,b],start,end);
+   result.push({kind:'lift',points:interpolated.length?interpolated:[a,b],rideStart:start,rideEnd:end,inferredMs:end-start,interpolated});
+  }
+ }
  for(const path of activityPaths(points)){
   let pending:number[]=[];
   const flush=()=>{if(pending.length){const estimated=!!path.estimated&&path.indices.slice(1).some(i=>points[i].stationConnector);const line=pending.map(i=>estimated?(snappedBoarding.get(i)??points[i]):points[i]);result.push({kind:path.kind,points:path.kind==='lift'?smoothLiftPath(line):line,...(estimated?{estimated:true}:{})});pending=[];}};

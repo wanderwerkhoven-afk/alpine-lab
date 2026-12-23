@@ -1,3 +1,4 @@
+import {confirmedLiftJoins} from './liftContinuity.ts';
 import {collapseLiftStationZones} from './liftStations.ts';
 import type {RoutePoint} from '../analytics/session.ts';
 import type {LiftInterval} from '../analytics/activity.ts';
@@ -158,6 +159,8 @@ export function collapseStationaryRoute(rawPoints:readonly RoutePoint[],interval
  // sides of the break, even if a station or stop cluster absorbed them.
  const simplified=collapseUncertainLoops(display);
  const anchors=new Map<number,RoutePoint>();
+ const joinTimes=new Set(confirmedLiftJoins(rawPoints).flatMap(j=>[j.start,j.end]));
+ for(const p of rawPoints)if(p.elapsedMs!==undefined&&joinTimes.has(p.elapsedMs))anchors.set(p.elapsedMs,p);
  for(let i=1;i<rawPoints.length;i++){
   const p=rawPoints[i],prev=rawPoints[i-1];
   const from=p.backgroundLiftFromMs??p.mapLiftGapFromMs;
@@ -178,8 +181,10 @@ export function collapseStationaryRoute(rawPoints:readonly RoutePoint[],interval
 export function withoutInLiftStops(markers:readonly StopMarker[],points:readonly RoutePoint[],rides:readonly {rideStart?:number;rideEnd?:number}[]=[]):StopMarker[]{
  const time=(p:RoutePoint)=>p.elapsedMs??NaN;
  const confirmed=(p:RoutePoint)=>p.activity==='lift'&&!p.breakBefore;
+ const joins=confirmedLiftJoins(points);
  return markers.filter(marker=>{
   if(marker.kind)return true;
+  if(joins.some(j=>marker.start>=j.start&&marker.end<=j.end))return false;
   if(rides.some(r=>r.rideStart!==undefined&&r.rideEnd!==undefined&&marker.start>r.rideStart&&marker.end<r.rideEnd))return false;
   const before=points.filter(p=>time(p)>=marker.start-60000&&time(p)<=marker.start&&confirmed(p));
   const after=points.filter(p=>time(p)>=marker.end&&time(p)<=marker.end+60000&&confirmed(p));
