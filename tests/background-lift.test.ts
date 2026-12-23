@@ -50,3 +50,44 @@ test('a station stop cluster cannot remove the two background route anchors',()=
  assert.ok(display.points.some(p=>p.elapsedMs===6000));
  assert.ok(liftDisplayPaths(display.points,[way]).some(p=>p.inferredMs===130000));
 });
+
+test('background gap through a split gondola station and delayed GPS reacquisition is reconstructed along both ways',()=>{
+ const first:LiftWay={id:10,kind:'gondola',points:[{lat:47,lon:13},{lat:47,lon:13.008}]};
+ const second:LiftWay={id:11,kind:'gondola',points:[{lat:47.0001,lon:13.0081},{lat:47.001,lon:13.016}]};
+ const point=(lat:number,lon:number,elapsedMs:number,activity?:'lift'):RoutePoint=>({lat,lon,elapsedMs,gpsAccuracyM:5,activity});
+ const points:RoutePoint[]=[];
+ for(let i=0;i<35;i++)points.push(point(47,13.002+i*.0001,i*1000,i?'lift':undefined));
+ const last=points.at(-1)!;
+ points.push({...point(47,13.0079,155000),gpsAccuracyM:26,breakBefore:true,backgroundLiftFromMs:last.elapsedMs});
+ points.push({...point(47,13.0079,175000),gpsAccuracyM:25});
+ points.push({...point(47.0001,13.0081,230000),breakBefore:true,mapLiftGapFromMs:175000});
+ for(let i=0;i<35;i++)points.push(point(47.0001+i*.00001139,13.0081+i*.0001,231000+i*1000,'lift'));
+ const snapshot=structuredClone(points);
+ const paths=liftDisplayPaths(points,[first,second]);
+ const bridge=paths.find(p=>p.inferredMs&&p.inferredMs>150000);
+ assert.ok(bridge);assert.equal(bridge.kind,'lift');
+ assert.ok(bridge.points.some(p=>Math.abs(p.lon-13.008)<1e-8));
+ assert.ok(bridge.points.some(p=>Math.abs(p.lon-13.0081)<1e-8));
+ assert.deepEqual(points,snapshot);
+ // A manual or unmarked second break, skiing, disconnected stations,
+ // or an ambiguous parallel lift must not be hidden by that reconstruction.
+ const noBridge=(p:RoutePoint[],w:LiftWay[])=>assert.equal(liftDisplayPaths(p,w).some(p=>(p.inferredMs??0)>150000),false);
+ noBridge(points.map(p=>p.elapsedMs===230000?{...p,mapLiftGapFromMs:undefined}:p),[first,second]);
+ noBridge(points.map(p=>p.elapsedMs===175000?{...p,activity:'ski'}:p),[first,second]);
+ noBridge(points,[first,{...second,points:second.points.map(p=>({...p,lat:p.lat+.001}))}]);
+ noBridge(points,[first,second,{...first,id:12}]);
+});
+
+test('a same-way background interruption with a delayed moving fix is bridged without recoloring skiing',()=>{
+ const line:LiftWay={id:21,kind:'gondola',points:[{lat:47,lon:13},{lat:47,lon:13.025}]};
+ const p=(lon:number,elapsedMs:number,activity?:'lift'|'ski'):RoutePoint=>({lat:47,lon,elapsedMs,gpsAccuracyM:5,activity});
+ const points=Array.from({length:36},(_,i)=>p(13.002+i*.0001,i*1000,i?'lift':undefined));
+ points.push({...p(13.010,180000),backgroundLiftFromMs:35000,breakBefore:true,gpsAccuracyM:26});
+ points.push({...p(13.010,240000),breakBefore:true,mapLiftGapFromMs:180000});
+ points.push({...p(13.012,255000),breakBefore:true,mapLiftGapFromMs:240000});
+ for(let i=1;i<=35;i++)points.push(p(13.012+i*.0001,255000+i*1000,'lift'));
+ points.push(p(13.016,291000,'ski'),p(13.0162,292000,'ski'));
+ const paths=liftDisplayPaths(points,[line]);
+ assert.ok(paths.some(p=>p.inferredMs===220000&&p.matched&&p.kind==='lift'));
+ assert.ok(paths.some(p=>p.kind==='ski'&&p.points.at(-1)!.lon===13.0162));
+});

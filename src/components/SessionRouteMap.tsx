@@ -203,6 +203,6 @@ export function SessionRouteMap({points:rawPoints,stillIntervals,pauseIntervals,
    {([['lift','Lift'],['ski','Skiën'],['unknown','Niet ingedeeld']] as const).map(([kind,label])=><span key={kind}><i style={{background:routeColors[kind]}}/>{label}</span>)}
    {markers.length>0&&<span><i className="route-stop-legend"/>{['Stilstand',...(markers.some(p=>p.kind==='pause')?['pauze']:[]),...(markers.some(p=>p.kind==='station')?['liftstation']:[])].join(' / ')}</span>}
   </div>}
-  {showMap&&status==='ready'&&liftStatus!=='idle'&&<p className="hint" role="status">{liftStatus==='matched'?(inferredLiftMs>0?'Liftlijnen uit OpenStreetMap · '+stopDuration(inferredLiftMs)+' GPS-onderbreking geschat (geen sensormeting)':'Liftlijnen uit OpenStreetMap · geschatte kaartweergave'):liftStatus==='loading'?'Liftlijnen controleren…':liftStatus==='failed'?'Liftkaartgegevens niet beschikbaar · GPS-route getoond':'Geen zekere liftmatch · GPS-route getoond'}</p>}
+  {showMap&&status==='ready'&&liftStatus!=='idle'&&<p className="hint" role="status">{liftStatus==='matched'?(inferredLiftMs>0?'Liftlijnen uit OpenStreetMap · '+stopDuration(inferredLiftMs)+' kaarttraject geschat (geen sensormeting)':'Liftlijnen uit OpenStreetMap · geschatte kaartweergave'):liftStatus==='loading'?'Liftlijnen controleren…':liftStatus==='failed'?'Liftkaartgegevens niet beschikbaar · GPS-route getoond':'Geen zekere liftmatch · GPS-route getoond'}</p>}
  </>;
 }

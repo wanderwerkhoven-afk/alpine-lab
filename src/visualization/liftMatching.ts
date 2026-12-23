@@ -175,6 +175,68 @@ function interruptedLiftMatches(points:readonly RoutePoint[],way:LiftWay):Match[
  return results;
 }
 
+// A background break can cover a middle station, followed by slow GNSS
+// reacquisition. Join two independently matched moving lift sections, not
+// arbitrary nearby positions. This also handles OSM splitting a gondola
+// into separate ways at the intermediate station.
+function bridgeBackgroundRides(points:readonly RoutePoint[],ways:readonly LiftWay[],rides:readonly Match[]):Match[]{
+ const result:Match[]=[];
+ const geometries=new Map(ways.map(w=>[w.id,geometry(w)]));
+ const byId=new Map(ways.map(w=>[w.id,w]));
+ const measured=rides.filter(r=>!r.inferredMs).sort((a,b)=>a.start-b.start);
+ const distance=(a:Coordinate,b:Coordinate)=>Math.hypot((a.lat-b.lat)*METERS,(a.lon-b.lon)*METERS*Math.cos(a.lat*Math.PI/180));
+ const accurate=(p:RoutePoint)=>Number.isFinite(p.gpsAccuracyM)&&p.gpsAccuracyM!>=0&&p.gpsAccuracyM!<=30;
+ const passenger=(id:number)=>['gondola','cable_car','mixed_lift'].includes(byId.get(id)?.kind??'');
+ for(let i=1;i<points.length;i++){
+  const p=points[i],previous=points[i-1];
+  if(p.backgroundLiftFromMs===undefined||p.backgroundLiftFromMs!==previous.elapsedMs||!p.breakBefore||p.elapsedMs===undefined)continue;
+  const before=measured.filter(r=>r.end<i).at(-1),after=measured.find(r=>r.start>=i);
+  if(!before||!after||before.end===after.start)continue;
+  const start=points[before.end].elapsedMs,end=points[after.start].elapsedMs;
+  if(start===undefined||end===undefined||previous.elapsedMs===undefined||previous.elapsedMs-start>60000||end-p.elapsedMs>180000||
+     end-start<20000||end-start>1200000||!accurate(points[before.end])||!accurate(points[after.start]))continue;
+  // Crossing a manual pause, recovery, ski edge or unrelated hard break
+  // is never allowed. GPS-only gaps during reacquisition are permitted.
+  if(points.slice(before.end+1,after.start+1).some((q,j)=>{
+   const prev=points[before.end+j];
+   return q.activity==='ski'||(q.breakBefore&&q.backgroundLiftFromMs!==prev.elapsedMs&&q.mapLiftGapFromMs!==prev.elapsedMs);
+  }))continue;
+  const g=geometries.get(before.way),h=geometries.get(after.way);if(!g||!h)continue;
+  const a=g.project(before.path.at(-1)!),b=h.project(after.path[0]);
+  const a0=g.project(before.path[0]),b1=h.project(after.path.at(-1)!);
+  if(!a||!b||!a0||!b1)continue;
+  const sign=Math.sign(a.along-a0.along),sign2=Math.sign(b1.along-b.along);
+  if(!sign||!sign2)continue;
+  let path:Coordinate[];
+  if(before.way===after.way){
+   if(sign!==sign2||sign*(b.along-a.along)<15)continue;
+   path=g.slice(a,b);
+  }else{
+   if(!passenger(before.way)||!passenger(after.way))continue;
+   const terminal=g.terminal(sign>0),nextTerminal=h.terminal(sign2<0);
+   // Both mapped cable ends must meet at the same station. They may have
+   // distinct OSM nodes (e.g. opposite sides of a station building).
+   if(distance(terminal.point,nextTerminal.point)>45||
+      sign*(terminal.along-a.along)<-1||sign2*(b.along-nextTerminal.along)<-1)continue;
+   const av={x:(terminal.point.lon-a0.point.lon)*Math.cos(terminal.point.lat*Math.PI/180),y:terminal.point.lat-a0.point.lat};
+   const bv={x:(b1.point.lon-nextTerminal.point.lon)*Math.cos(terminal.point.lat*Math.PI/180),y:b1.point.lat-nextTerminal.point.lat};
+   const alignment=(av.x*bv.x+av.y*bv.y)/(Math.hypot(av.x,av.y)*Math.hypot(bv.x,bv.y));
+   if(!Number.isFinite(alignment)||alignment<.5)continue;
+   path=[...g.slice(a,terminal),...h.slice(nextTerminal,b)];
+  }
+  // Existing measured fixes, including delayed/held fixes, must remain
+  // in the same corridor. Never use a bridge to hide a real detour.
+  const pathGeometry=geometry({id:0,points:path});
+  if(!pathGeometry||points.slice(before.end+1,after.start).some(q=>{
+   const projected=pathGeometry.project(q);return !projected||projected.distance>75;
+  }))continue;
+  const seconds=(end-start)/1000,meters=pathGeometry.length;
+  if(meters>seconds*15||seconds>meters/.8+180)continue;
+  result.push({start:before.end,end:after.start,way:before.way,path,error:0,span:meters,inferredMs:end-start,interpolated:interpolateLiftPath(path,start,end)});
+ }
+ return result;
+}
+
 /** Map-only reconstruction. Never changes input points, time or classification
  * used by analytics. Unmatched/ambiguous segments retain their original display. */
 export function liftDisplayPaths(points:readonly RoutePoint[],ways:readonly LiftWay[]):DisplayPath[]{
@@ -185,6 +247,13 @@ export function liftDisplayPaths(points:readonly RoutePoint[],ways:readonly Lift
  for(const a of candidates.sort((a,b)=>b.span-a.span||a.error-b.error)){
   if(ambiguous(a)||selected.some(b=>overlap(a,b)>0))continue;
   selected.push(a);
+ }
+ // Prefer the full bridge over a partial estimate, but never overwrite
+ // an independently measured matched section.
+ for(const bridge of bridgeBackgroundRides(points,ways,selected)){
+  if(selected.some(r=>!r.inferredMs&&overlap(r,bridge)>0))continue;
+  for(let i=selected.length-1;i>=0;i--)if(selected[i].inferredMs&&overlap(selected[i],bridge)>0)selected.splice(i,1);
+  selected.push(bridge);
  }
  const covered=new Uint8Array(points.length);
  for(const m of selected)for(let i=m.start+1;i<=m.end;i++)covered[i]=1;
